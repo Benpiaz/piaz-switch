@@ -13,7 +13,7 @@ click — without signing out — and see how much each account has left.**
 [![License: free to use, not for sale](https://img.shields.io/badge/license-free%20to%20use%2C%20not%20for%20sale-blue.svg)](LICENSE)
 ![Windows | macOS](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey)
 
-**[openvibecode.dev](https://openvibecode.dev)** · [**Download**](#download) · [What's new](CHANGELOG.md) · [How it works](#how-it-works) · [Use the app](#use-the-app) · [Command line](#use-the-command-line) · [Author](#author) · [Tiếng Việt](#tiếng-việt)
+**[openvibecode.dev](https://openvibecode.dev)** · [Guides](https://openvibecode.dev/en/guides/) · [**Download**](#download) · [What's new](CHANGELOG.md) · [How it works](#how-it-works) · [Use the app](#use-the-app) · [Command line](#use-the-command-line) · [Author](#author) · [Tiếng Việt](#tiếng-việt)
 
 Made by **Ben Piaz** · [YouTube @benpiaz](https://www.youtube.com/@benpiaz) · [X @benpiazai](https://x.com/benpiazai)
 

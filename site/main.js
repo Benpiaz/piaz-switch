@@ -5,27 +5,97 @@
   var LATEST = "https://github.com/" + REPO + "/releases/latest/download/";
   var root = document.documentElement;
 
+  // Each page is in one language, set in the HTML by build.mjs.
   function lang() {
     return root.getAttribute("data-lang") === "en" ? "en" : "vi";
   }
 
   // ---------- language ----------
-  var listeners = [];
-  function setLang(next) {
-    root.setAttribute("data-lang", next);
-    root.lang = next;
+  // The VI/EN control is a link to the same page in the other language; the
+  // choice is remembered so the hint below stays quiet. Never a redirect.
+  function saveLang(value) {
     try {
-      localStorage.setItem("lang", next);
+      localStorage.setItem("lang", value);
     } catch (e) {}
-    listeners.forEach(function (fn) {
-      fn(next);
-    });
   }
-  document.querySelectorAll("[data-lang-toggle]").forEach(function (button) {
-    button.addEventListener("click", function () {
-      setLang(lang() === "vi" ? "en" : "vi");
+  function savedLang() {
+    try {
+      var value = localStorage.getItem("lang");
+      return value === "vi" || value === "en" ? value : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  document.querySelectorAll("[data-lang-link]").forEach(function (link) {
+    link.addEventListener("click", function () {
+      saveLang(link.getAttribute("hreflang") === "en" ? "en" : "vi");
     });
   });
+
+  // The language the hint bar offers on a page in pageLang, or null for no bar:
+  // the other language when it was chosen before; with no choice saved, when
+  // the browser's language doesn't match the page (a Vietnamese page for a
+  // browser that isn't in Vietnamese, an English page for one that is).
+  function hintLang(pageLang, saved, browserLang) {
+    var other = pageLang === "vi" ? "en" : "vi";
+    if (saved === "vi" || saved === "en") return saved === other ? other : null;
+    var browserVi = String(browserLang || "").toLowerCase().indexOf("vi") === 0;
+    var mismatch = pageLang === "vi" ? !browserVi : browserVi;
+    return mismatch ? other : null;
+  }
+  // build.test.mjs runs this file in node:vm and checks the rules through
+  // this; nothing on the page uses it.
+  window.PiazSwitchSite = { hintLang: hintLang };
+
+  // A bar, in the other language, pointing to this page in that language.
+  (function hint() {
+    var here = lang();
+    var other = hintLang(here, savedLang(), navigator.language);
+    if (!other) return;
+    var alternate = document.querySelector('link[rel="alternate"][hreflang="' + other + '"]');
+    if (!alternate) return;
+
+    var words = {
+      en: { text: "This page is also in English.", link: "Read in English →", close: "Close", label: "Language" },
+      vi: { text: "Trang này có bản tiếng Việt.", link: "Xem tiếng Việt →", close: "Đóng", label: "Ngôn ngữ" },
+    }[other];
+    var href = alternate.getAttribute("href");
+    try {
+      href = new URL(href, location.href).pathname;
+    } catch (e) {}
+
+    var bar = document.createElement("div");
+    bar.className = "lang-hint";
+    bar.setAttribute("lang", other);
+    bar.setAttribute("role", "region");
+    bar.setAttribute("aria-label", words.label);
+    var text = document.createElement("p");
+    text.textContent = words.text;
+    var link = document.createElement("a");
+    link.href = href;
+    link.hreflang = other;
+    link.textContent = words.link;
+    link.addEventListener("click", function () {
+      saveLang(other);
+    });
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "lang-hint-close";
+    close.setAttribute("aria-label", words.close);
+    close.innerHTML = '<svg aria-hidden="true"><use href="#i-plus" /></svg>';
+    close.addEventListener("click", function () {
+      saveLang(here);
+      bar.remove();
+    });
+    bar.appendChild(text);
+    bar.appendChild(link);
+    bar.appendChild(close);
+    // In the page flow, before <main>: it takes its own room, so it never
+    // covers the page, and CSS keeps it stuck under the nav.
+    var main = document.querySelector("main");
+    if (main) main.parentNode.insertBefore(bar, main);
+    else document.body.insertBefore(bar, document.body.firstChild);
+  })();
 
   // ---------- mobile menu ----------
   var toggle = document.querySelector(".menu-toggle");
@@ -129,34 +199,34 @@
     });
   }
   paintSuggestion();
-  listeners.push(paintSuggestion);
 
   // ---------- the app on the sky ----------
   var shots = {
     accounts: {
-      src: "assets/accounts-light.webp",
+      src: "/assets/accounts-light.webp",
       alt: { vi: "Piaz Switch: mỗi tài khoản với hạn mức 5 giờ, tuần và theo model", en: "Piaz Switch: every account with its 5-hour, weekly and per-model limits" },
       caption: { vi: "Mọi tài khoản, hạn mức 5 giờ / tuần / theo model và nhịp dùng của bạn.", en: "Every account with its 5-hour, weekly and per-model limits and your pace." },
     },
     usage: {
-      src: "assets/usage-light.webp",
+      src: "/assets/usage-light.webp",
       alt: { vi: "Pane Mức dùng: chi phí theo giá API và biểu đồ theo ngày", en: "Usage pane: cost at API prices and a daily chart per tool" },
-      caption: { vi: "Token và chi phí theo giá API, theo tool và theo ngày.", en: "Tokens and cost at API prices, per tool and per day." },
+      caption: { vi: "Token và chi phí của Claude Code và Codex quy theo giá API, theo từng tool và từng ngày.", en: "Claude Code and Codex tokens and cost at API prices, per tool and per day." },
     },
     settings: {
-      src: "assets/settings-light.webp",
-      alt: { vi: "Cài đặt: tự đổi tài khoản và warm-up", en: "Settings: automatic switching and warm-up" },
-      caption: { vi: "Tự đổi trước khi hết hạn mức, warm-up cửa sổ 5 giờ kế tiếp.", en: "Switch before you run out, warm up the next 5-hour window." },
+      src: "/assets/settings-light.webp",
+      alt: { vi: "Cài đặt: tự đổi tài khoản Claude Code và warm-up", en: "Settings: automatic switching and warm-up for Claude Code" },
+      caption: { vi: "Tự đổi Claude Code trước khi hết hạn mức, warm-up khung 5 giờ kế tiếp.", en: "Switch Claude Code before you run out, warm up its next 5-hour window." },
     },
   };
-  // Load the other screenshots once the page has settled.
-  window.addEventListener("load", function () {
-    Object.keys(shots).forEach(function (k) {
-      new Image().src = shots[k].src;
-    });
-  });
-
   var stage = document.querySelector(".demo-stage");
+  // Load the other screenshots once the page has settled (the home page only).
+  if (stage) {
+    window.addEventListener("load", function () {
+      Object.keys(shots).forEach(function (k) {
+        new Image().src = shots[k].src;
+      });
+    });
+  }
   var tabs = Array.prototype.slice.call(document.querySelectorAll('.demo-tabs [role="tab"]'));
   var panel = document.getElementById("shot");
   var img = document.querySelector("[data-shot-img]");
@@ -239,7 +309,6 @@
       }, { threshold: 0.35 }).observe(stage);
     }
     document.addEventListener("visibilitychange", schedule);
-    listeners.push(paintShot);
   }
 
   // ---------- numbers from GitHub ----------
@@ -309,6 +378,7 @@
   // ---------- copy the macOS Terminal command ----------
   document.querySelectorAll("[data-copy]").forEach(function (button) {
     var source = button.parentNode.querySelector("[data-copy-source]");
+    var label = button.innerHTML;
     button.addEventListener("click", function () {
       if (!source) return;
       // Without clipboard access, select the command so ⌘C copies it.
@@ -325,13 +395,14 @@
         button.textContent = lang() === "vi" ? "Đã chép ✓" : "Copied ✓";
         setTimeout(function () {
           button.classList.remove("done");
-          button.innerHTML = '<span lang="vi">Sao chép</span><span lang="en">Copy</span>';
+          button.innerHTML = label;
         }, 1800);
       }, selectIt);
     });
   });
 
-  if (window.fetch) {
+  // Only pages that show the numbers ask GitHub for them.
+  if (window.fetch && document.querySelector("[data-stars], [data-downloads], [data-version], [data-version-text]")) {
     getJson("https://api.github.com/repos/" + REPO)
       .then(function (repo) {
         fill("[data-stars]", compact(repo.stargazers_count || 0));

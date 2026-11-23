@@ -22,11 +22,9 @@
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* ---------- language ---------- */
-:root[data-lang="vi"] body [lang="en"],
-:root[data-lang="en"] body [lang="vi"] {
-  display: none !important;
-}
+/* ---------- language ----------
+   Each built page holds one language (build.mjs removes the other), so nothing
+   is hidden here; :root[data-lang] only marks the VI/EN control below. */
 
 /* ---------- base ---------- */
 *,
@@ -213,8 +211,9 @@ main:focus {
   margin-right: auto;
 }
 .desktop-links a {
-  padding: 8px 12px;
+  padding: 8px 10px;
   border-radius: 9999px;
+  white-space: nowrap;
   font-size: 15px;
   color: var(--ink-2);
   transition: background 0.2s, color 0.2s;
@@ -257,6 +256,7 @@ main:focus {
 }
 .lang-toggle {
   display: inline-flex;
+  align-items: center;
   padding: 3px;
   margin-right: 4px;
   border-radius: 9999px;
@@ -1424,7 +1424,7 @@ main:focus {
 }
 .footer-grid {
   display: grid;
-  grid-template-columns: 1.6fr repeat(3, 1fr);
+  grid-template-columns: 1.6fr repeat(4, 1fr);
   gap: 40px;
 }
 .footer-brand p {
@@ -1490,7 +1490,437 @@ main:focus {
   color: var(--quiet);
 }
 
+/* ---------- other-language hint (main.js puts it before <main>) ----------
+   Sticky just under the fixed nav; being in the flow, it pushes the page down
+   by its own height instead of covering the heading. */
+.lang-hint {
+  position: sticky;
+  top: 80px;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  width: fit-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto;
+  padding: 7px 7px 7px 18px;
+  border: 1px solid #e3e3e3;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  animation: hint-in 0.3s ease-out;
+}
+.lang-hint p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.lang-hint a {
+  color: var(--accent-ink);
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.lang-hint-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--quiet);
+  background: var(--line-soft);
+  cursor: pointer;
+}
+.lang-hint-close:hover {
+  color: var(--ink);
+}
+.lang-hint-close svg {
+  width: 16px;
+  height: 16px;
+  transform: rotate(45deg);
+}
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* ---------- guide cards (home and hub) ---------- */
+.guide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
+}
+.guide-card {
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+.guide-card:hover {
+  border-color: #cfd8e3;
+  box-shadow: var(--shadow);
+  transform: translateY(-2px);
+}
+.guide-card h2,
+.guide-card h3 {
+  margin: 18px 0 8px;
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.guide-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 16px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+.guide-more svg {
+  width: 16px;
+  height: 16px;
+}
+.guides-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 26px;
+}
+
+/* ---------- guide, hub and 404 pages ---------- */
+.page-main {
+  padding: 124px 0 24px;
+}
+.article-wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 28px;
+}
+.article-wrap.wide {
+  max-width: 1160px;
+}
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0 0 28px;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--quiet);
+}
+.breadcrumb li + li::before {
+  content: "/";
+  margin-right: 8px;
+  color: #b6c0cf;
+}
+.breadcrumb a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+.breadcrumb a:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+.hub-head {
+  max-width: 760px;
+  margin: 0 auto 44px;
+  text-align: center;
+}
+.hub-head h1,
+.notfound h1 {
+  font-size: clamp(34px, 4.4vw, 54px);
+  line-height: 1.06;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+
+/* article prose */
+.article {
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 17px;
+  line-height: 1.7;
+}
+.byline {
+  margin: 0 0 14px;
+  font-size: 14px;
+  color: var(--quiet);
+}
+.article .byline a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.article h1 {
+  margin: 0 0 22px;
+  color: var(--ink);
+  font-size: clamp(32px, 4vw, 46px);
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.article .answer {
+  margin: 0 0 32px;
+  padding: 18px 22px;
+  border-radius: var(--radius);
+  border: 1px solid rgb(52 102 226 / 0.18);
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 18.5px;
+  line-height: 1.6;
+}
+.article h2 {
+  margin: 52px 0 14px;
+  color: var(--ink);
+  font-size: clamp(24px, 2.6vw, 30px);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.article p {
+  margin: 0 0 18px;
+}
+.article ul,
+.article ol {
+  margin: 0 0 20px;
+  padding-left: 1.4em;
+}
+.article li {
+  margin: 0 0 8px;
+  padding-left: 0.2em;
+}
+.article li::marker {
+  color: var(--accent);
+  font-weight: 600;
+}
+.article strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.article li a,
+.article td a {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.article code {
+  overflow-wrap: anywhere;
+}
+.article pre {
+  margin: 0 0 22px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: #0a0f1c;
+  border: 1px solid #22304d;
+  color: #d7deea;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-x: auto;
+}
+.article pre code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+.table-wrap {
+  margin: 0 0 22px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.article table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.article th,
+.article td {
+  padding: 11px 14px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line-soft);
+}
+.article thead th {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--bg);
+  border-bottom-color: var(--line);
+}
+.article tbody th {
+  color: var(--ink);
+  font-weight: 600;
+}
+.article tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.article-figure {
+  margin: 8px 0 30px;
+}
+.article-figure img {
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.article-figure figcaption {
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--quiet);
+  text-align: center;
+}
+
+/* download call to action, related guides */
+.article-cta {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 56px;
+  padding: 24px 28px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(80% 120% at 100% 0%, rgb(85 136 240 / 0.14), transparent 60%),
+    var(--surface);
+  box-shadow: var(--shadow);
+}
+.article-cta img {
+  flex: none;
+  border-radius: 14px;
+}
+.article-cta-copy {
+  flex: 1;
+  min-width: 0;
+}
+.article-cta h2 {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.article-cta p {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--quiet);
+}
+.related {
+  margin-top: 56px;
+}
+.related h2 {
+  margin-bottom: 16px;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.related-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.related-list a {
+  display: block;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.related-list a:hover {
+  border-color: #cfd8e3;
+  box-shadow: var(--shadow-sm);
+}
+.related-list strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.related-list span {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--quiet);
+}
+.related-all {
+  margin: 16px 0 0;
+  font-size: 15px;
+}
+
+/* 404 */
+.notfound {
+  padding-top: 32px;
+  padding-bottom: 40px;
+  text-align: center;
+}
+.notfound-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 30px;
+}
+
+@media (max-width: 860px) {
+  .guide-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 680px) {
+  .page-main {
+    padding-top: 100px;
+  }
+  .article-wrap {
+    padding: 0 20px;
+  }
+  .article {
+    font-size: 16px;
+  }
+  .article .answer {
+    padding: 16px 18px;
+    font-size: 17px;
+  }
+  .article-cta {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 22px;
+  }
+  .lang-hint {
+    top: 76px;
+    flex-wrap: wrap;
+    border-radius: 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lang-hint {
+    animation: none;
+  }
+}
+
 /* ---------- responsive ---------- */
+/* Six nav links leave no room for the YouTube and X buttons on narrower
+   desktops; they stay in the hero, author section, footer and mobile menu. */
+@media (min-width: 1081px) and (max-width: 1240px) {
+  .nav-actions .hide-sm {
+    display: none;
+  }
+}
 @media (max-width: 1080px) {
   .desktop-links {
     display: none;
@@ -1520,7 +1950,7 @@ main:focus {
     grid-column: span 2;
   }
   .footer-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
   }
   .footer-brand {
     grid-column: 1 / -1;

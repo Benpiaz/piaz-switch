@@ -27,3 +27,24 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  site:
+    name: site
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      # Full history, so the page dates come from git as they do on deploy.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node --test
+      - run: node build.mjs
+      # The built site in headless Chrome (preinstalled on ubuntu-latest).
+      - run: node e2e.mjs
+        env:
+          CHROME_PATH: /usr/bin/google-chrome

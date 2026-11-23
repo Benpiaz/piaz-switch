@@ -1,0 +1,73 @@
+<p class="answer">Cursor chỉ giữ một login mỗi lúc và chỉ đọc nó lúc khởi động. Để dùng nhiều tài khoản Cursor, hãy thêm từng cái bằng <strong>Thêm tài khoản</strong> của Piaz Switch (đăng nhập qua trang của Cursor), rồi chọn tài khoản muốn dùng: app đóng Cursor, đổi login và mở lại. Nhớ lưu file trước nhé.</p>
+
+<h2>Cursor giữ login ở đâu?</h2>
+<p>Cursor lưu trạng thái trong một file cơ sở dữ liệu tên <code>state.vscdb</code>, nằm trong thư mục <code>User/globalStorage</code> ở phần dữ liệu app của nó. Login là các dòng <code>cursorAuth/*</code> trong file đó:</p>
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th scope="col">Máy</th><th scope="col">File chứa login</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Windows</td><td><code>%APPDATA%\Cursor\User\globalStorage\state.vscdb</code></td></tr>
+    <tr><td>macOS</td><td><code>~/Library/Application Support/Cursor/User/globalStorage/state.vscdb</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p>Chỉ có một bộ dòng như vậy, nên mỗi lúc Cursor chỉ đăng nhập một tài khoản. Đăng nhập tài khoản khác ngay trong Cursor sẽ thay login cũ, muốn quay lại thì phải đăng nhập lại qua trình duyệt. Và đừng đăng xuất trong Cursor để đổi tài khoản: đăng xuất sẽ kết thúc login đó, kể cả login mà Piaz Switch đã cất cho tài khoản ấy.</p>
+<p>Piaz Switch chỉ đọc và ghi đúng các dòng <code>cursorAuth/*</code>. Phần còn lại của cơ sở dữ liệu không bị đụng tới: không cài đặt của Cursor, không mã định danh máy.</p>
+
+<h2>Vì sao phải đóng Cursor mới đổi được?</h2>
+<p>Vì Cursor chỉ đọc các dòng này lúc khởi động: login đổi trong lúc Cursor đang chạy sẽ không tới được nó. Nên Piaz Switch không bao giờ ghi login khi Cursor đang mở. Khi bạn đổi, app hỏi trước, rồi đóng Cursor giống như khi bạn đóng các cửa sổ của nó (Windows) hoặc bấm Quit (macOS), đổi login, rồi mở lại Cursor.</p>
+<p><strong>Hãy lưu file trước.</strong> File chưa lưu được giữ lại hay được hỏi là do cài đặt của chính Cursor. Nếu Cursor hỏi, bạn trả lời xong rồi đổi lại lần nữa. Nếu máy chưa cài Cursor, Piaz Switch báo ngay chứ không đề nghị khởi động lại.</p>
+
+<h2>Cách thêm tài khoản Cursor</h2>
+<p>Cursor không có lệnh đăng nhập để Piaz Switch gọi, nên app dùng chính trang đăng nhập của Cursor trên trình duyệt: cùng trang và cùng quy trình với dòng lệnh của Cursor, vốn khi chạy <a href="https://cursor.com/docs/cli/reference/authentication" target="_blank" rel="noopener">lệnh đăng nhập</a> cũng mở trình duyệt mặc định để bạn xác thực tài khoản Cursor.</p>
+<ol>
+  <li><a href="{{home}}#download">Tải Piaz Switch</a> rồi mở app từ khay hệ thống (Windows) hoặc thanh menu (macOS).</li>
+  <li>Nếu Cursor đang đăng nhập một tài khoản mà Piaz Switch chưa quản lý, cửa sổ sẽ hiện nút <strong>Đặt tên</strong> để cất login đó nguyên trạng. Đặt tên kiểu "work" là được.</li>
+  <li>Bấm <strong>Thêm tài khoản</strong> rồi chọn Cursor, hoặc bấm nút <strong>Thêm</strong> nhỏ ở nhóm Cursor.</li>
+  <li>Trang đăng nhập của Cursor mở trong trình duyệt. Trang này duyệt cho tài khoản mà trình duyệt đang đăng nhập trên cursor.com, nên muốn thêm tài khoản khác, bạn dán link vào cửa sổ ẩn danh rồi đăng nhập ở đó.</li>
+  <li>Duyệt đăng nhập. Piaz Switch nhận login mới và cất lại. Bản Cursor đang chạy, cùng tài khoản nó đang dùng, không bị đụng tới.</li>
+</ol>
+<p>Lặp lại với từng tài khoản bạn có, ví dụ gói cá nhân và một chỗ trong team do công ty trả tiền.</p>
+
+<h2>Cách đổi tài khoản Cursor</h2>
+<ol>
+  <li>Lưu file đang làm trong Cursor.</li>
+  <li>Bấm vào icon Piaz Switch rồi chọn tài khoản Cursor, hoặc bấm <strong>Dùng</strong> ở tài khoản đó trong cửa sổ app.</li>
+  <li>Nếu Cursor đang mở, bạn xác nhận khi app hỏi. App đóng Cursor, cất login Cursor đang dùng vào đúng tài khoản của nó, rồi ghi login của tài khoản bạn chọn.</li>
+  <li>Cursor mở lại, lúc này đã đăng nhập tài khoản kia.</li>
+</ol>
+<p>Mỗi lần ghi đều nguyên tử, đổi lỗi thì login cũ được trả lại. Từ terminal, lệnh <code>piaz-switch use &lt;tên&gt;</code> cũng đổi được tài khoản Cursor, nhưng chỉ khi Cursor đang đóng.</p>
+
+<h2>Mỗi tài khoản Cursor hiện những hạn mức nào?</h2>
+<p>Piaz Switch hiện tên gói đúng như trang của Cursor gọi, ví dụ Plus hay Pro, cùng phần đã dùng trong kỳ. Số liệu lấy từ cùng dịch vụ mà bảng mức dùng của chính Cursor đọc, bằng login của từng tài khoản, lúc app khởi động, khi bạn bấm <strong>Làm mới</strong>, sau mỗi lần đổi, và cứ 5 phút một lần.</p>
+<p>Kỳ tính tuỳ theo gói. <a href="https://cursor.com/help/models-and-usage/usage-limits" target="_blank" rel="noopener">Trang giới hạn mức dùng</a> của Cursor ghi rằng với các gói trả phí hiện tại, phần mức dùng có sẵn được làm mới hằng tuần; với các gói cũ, mức dùng reset hằng tháng theo chu kỳ thanh toán; và phần chưa dùng không được cộng dồn sang kỳ sau ở cả hai loại gói. Vì vậy thanh hạn mức là một tuần với gói theo tuần như Plus, và một tháng với các gói cũ.</p>
+<ul>
+  <li><strong>Tổng tất cả tài khoản:</strong> khi có từ hai tài khoản Cursor, một dòng cộng mức dùng và nhịp dùng của tất cả lại, mỗi tài khoản cân theo gói.</li>
+  <li><strong>Báo khi một giới hạn chạm mức</strong> (Cài đặt → Tự động) gửi một thông báo cho mỗi giới hạn, kèm nút <strong>Chuyển sang …</strong> một tài khoản khác của bạn còn chỗ. Đổi tài khoản Cursor luôn do bạn quyết.</li>
+  <li><strong>Login hết hạn:</strong> login Cursor đã cất mà access token hết hạn sẽ hiện là hết hạn cho tới khi bạn đổi sang nó và Cursor tự gia hạn. Piaz Switch không bao giờ tự làm mới login Cursor.</li>
+</ul>
+
+<figure class="article-figure">
+  <img src="/assets/editors-light.webp" width="1720" height="1478" loading="lazy" alt="Danh sách tài khoản của Piaz Switch: nhóm Cursor có hai tài khoản gói Plus, Studio1 đang dùng đã dùng 38% tuần và Studio2 79%, trên cùng là dòng Tổng tất cả tài khoản 59%; bên dưới là tài khoản Antigravity tên Main với hạn mức theo từng model" />
+  <figcaption>Hai tài khoản Cursor gói Plus theo tuần, cộng lại ở dòng Tổng tất cả tài khoản, và một tài khoản Antigravity với hạn mức theo từng model. Ảnh chụp dùng tài khoản mẫu, giao diện tiếng Anh.</figcaption>
+</figure>
+
+<h2>Piaz Switch chưa làm được gì với Cursor?</h2>
+<ul>
+  <li><strong>Dòng lệnh:</strong> <code>piaz-switch</code> không thêm được tài khoản Cursor (hãy dùng app), và chỉ đổi khi Cursor đang đóng.</li>
+  <li><strong>Tự động:</strong> tự đổi và warm-up chỉ có cho Claude Code. Với Cursor, app chỉ báo, còn đổi hay không là do bạn.</li>
+  <li><strong>Cursor không công bố cách nó lưu login:</strong> phần hỗ trợ này dựa trên những gì Cursor lưu trên máy, và cách lưu đó có thể thay đổi.</li>
+</ul>
+<p>Với các công cụ dòng lệnh, xem bài <a href="{{guides}}claude-code-multiple-accounts/">nhiều tài khoản Claude Code</a> và <a href="{{guides}}codex-multiple-accounts/">nhiều tài khoản Codex</a>.</p>
+
+<h2>Còn tài khoản Antigravity thì sao?</h2>
+<p><a href="https://antigravity.google/docs/faq" target="_blank" rel="noopener">Phần hỏi đáp của Antigravity</a> ghi rằng dùng phần mềm, công cụ hay dịch vụ bên thứ ba để truy cập Antigravity là vi phạm Điều khoản dịch vụ của Google và có thể dẫn tới việc tạm khoá hoặc chấm dứt tài khoản của bạn, và việc tự động xoay vòng tài khoản không được hỗ trợ với các gói cá nhân. Piaz Switch là phần mềm bên thứ ba, đọc và ghi login mà Antigravity IDE lưu trên máy. Đây là những gì app làm và không làm:</p>
+<ul>
+  <li>App chỉ đổi Antigravity IDE khi trình soạn này đang đóng: app đóng IDE, đổi login đã lưu mà IDE dùng khi khởi động, rồi mở lại.</li>
+  <li>App không bao giờ gọi tới Google. Để thêm tài khoản, app mở Antigravity IDE trong một cửa sổ riêng với dữ liệu tạm, và bạn tự đăng nhập Google ở đó, ngay trên màn hình của Antigravity. Hạn mức theo model mà app hiện là số liệu chính Antigravity đọc lần gần nhất.</li>
+  <li>App không bao giờ tự đổi Antigravity: tự đổi chỉ có cho Claude Code.</li>
+  <li>App không đụng tới app Antigravity 2 hay dòng lệnh <code>agy</code> của nó.</li>
+</ul>
+<p>Hãy đọc điều khoản của Google và tự quyết định có dùng Piaz Switch với các tài khoản Antigravity của mình hay không.</p>

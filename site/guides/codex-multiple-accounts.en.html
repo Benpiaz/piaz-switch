@@ -1,0 +1,63 @@
+<p class="answer">Codex keeps one ChatGPT login at a time, usually in <code>~/.codex/auth.json</code>, and <code>codex login</code> revokes the login it replaces. To use several accounts, add each one with Piaz Switch's <strong>Add Account</strong>, which signs in in a private folder, then pick the account you want from the tray. A running Codex keeps the old account until you restart it.</p>
+
+<h2>Where does Codex keep its login?</h2>
+<p>OpenAI's <a href="https://learn.chatgpt.com/docs/auth" target="_blank" rel="noopener">Codex authentication docs</a> give two ways to sign in: with a ChatGPT account, which uses your plan's included Codex usage, or with an API key, which is billed at API prices. For a ChatGPT sign-in, the docs say Codex caches the login in a plain-text file at <code>~/.codex/auth.json</code>, or in your operating system's credential store if you configured it that way. The folder is <code>CODEX_HOME</code>, which defaults to <code>~/.codex</code>.</p>
+<p>When you sign in with ChatGPT you also choose the workspace you work in, so one email can stand for a personal plan and a business workspace. The CLI and the IDE extension share the cached login.</p>
+<p>Piaz Switch works with the login in <code>~/.codex/auth.json</code>, on Windows and macOS alike.</p>
+
+<h2>Why not just run <code>codex login</code> again?</h2>
+<p>Because the second sign-in costs you the first. <code>codex login</code> writes the new login over the one in use without keeping a copy, and it also <strong>revokes</strong> the login it replaces, so even a backup of the old <code>auth.json</code> would no longer work. <code>codex logout</code> clears the current credentials, as the <a href="https://learn.chatgpt.com/docs/auth" target="_blank" rel="noopener">authentication docs</a> say, and ends that login for good.</p>
+<p>So the way to keep several accounts is to sign each one in somewhere else and keep its login safe until you need it. That is what Piaz Switch does.</p>
+
+<h2>How to add a second Codex account</h2>
+<ol>
+  <li><a href="{{home}}#download">Download Piaz Switch</a> and open it from the tray (Windows) or the menu bar (macOS).</li>
+  <li>If Codex is already signed in, the window offers <strong>Name It</strong> for that account. Naming it parks its login as it is, for example as "main".</li>
+  <li>Click <strong>Add Account</strong> and choose Codex, or use the small <strong>Add</strong> button on the Codex group.</li>
+  <li>Sign in to the other ChatGPT account in the browser. Piaz Switch runs <code>codex login</code> in a private, empty folder and parks the login it produces. The account Codex is using is never touched, and nothing is revoked.</li>
+  <li>Repeat for each account, such as a personal Plus account and a work account in your company's workspace.</li>
+</ol>
+<p>You don't need a separate Codex CLI on Windows. With only the Codex app from the Microsoft Store, Piaz Switch signs in with the <code>codex</code> the app carries. On macOS it also looks inside <code>Codex.app</code>. A <code>codex</code> command you installed yourself always comes first.</p>
+
+<figure class="article-figure">
+  <img src="/assets/accounts-light.webp" width="1720" height="1600" loading="lazy" alt="The Piaz Switch window: Claude Code accounts at the top and, below them, a Codex account named Main on a Plus plan, in use, at 23% of its 5-hour limit and 41% of its weekly limit" />
+  <figcaption>A Codex account in its own group, with its plan, 5-hour and weekly use, and reset times. Screenshots use sample accounts.</figcaption>
+</figure>
+
+<h2>How do you switch, and what happens to a running Codex?</h2>
+<p>Click the tray icon and choose the account, or click <strong>Use</strong> in the window. Piaz Switch parks the live login under the account it belongs to, told apart by its account and ChatGPT workspace rather than just the email, then writes the chosen account's login to <code>~/.codex/auth.json</code>. The write is atomic, and a failed switch puts the old login back.</p>
+<p>What happens next depends on whether Codex is running:</p>
+<ul>
+  <li><strong>New Codex sessions</strong> start with the new account.</li>
+  <li><strong>A Codex that is already running</strong> keeps the old account until you restart it. Finish or pause what it is doing, quit it, and start it again.</li>
+</ul>
+<p>How this differs from Claude Code (see the <a href="{{guides}}claude-code-multiple-accounts/">guide to multiple Claude Code accounts</a>):</p>
+<ul>
+  <li><strong>Running sessions:</strong> open Claude Code sessions follow a switch at once; a running Codex keeps the old account until you restart it.</li>
+  <li><strong>Automation:</strong> automatic switching and warm-up cover Claude Code only, so switching Codex is always your call.</li>
+  <li><strong>Renewals:</strong> Piaz Switch renews a parked Claude Code login when its access token lapses, but never refreshes a Codex login, in use or parked. A parked Codex account whose access token has lapsed shows as expired until you switch to it and Codex renews it.</li>
+</ul>
+
+<h2>How do you see each Codex account's limits?</h2>
+<p>OpenAI's <a href="https://learn.chatgpt.com/docs/pricing" target="_blank" rel="noopener">Codex pricing page</a> explains that your ChatGPT plan includes a usage allowance. On Plus and Standard Business it is counted per five-hour period (the page says Pro currently has no five-hour limit), and weekly limits may also apply. How much you can send depends on the plan and the model. Inside a Codex CLI session, <code>/status</code> shows your remaining limits, and the page points to your usage dashboard for current limits and reset times.</p>
+<p>That shows one account at a time. Piaz Switch shows every account's limits, 5-hour and weekly, in one list: the share used, when each limit resets, and whether you are ahead of or behind an even pace. It reads them from ChatGPT's usage endpoint with each account's own login, when it starts, when you click <strong>Refresh</strong>, after a switch, and every 5 minutes.</p>
+<ul>
+  <li>An account nobody has used yet says <strong>not started</strong>: its period, and its reset, begin with the first use.</li>
+  <li>A parked Codex account whose access token has lapsed shows as expired instead of its limits, until you switch to it (see above).</li>
+  <li>With two or more Codex accounts, an <strong>All accounts together</strong> row adds up each limit over all of them, weighted by plan.</li>
+  <li><strong>Notify when a limit reaches the share</strong> (Settings → Automation) sends one notification per limit, with a <strong>Switch to …</strong> button for an account that still has room. Switching Codex is always your call: automatic switching covers Claude Code only.</li>
+</ul>
+
+<h2>Can you do it from the command line?</h2>
+<p>Yes. The <code>piaz-switch</code> command line ships in the Windows portable zip and on the release page for macOS:</p>
+<pre><code>piaz-switch enroll main --provider codex             # park the login Codex uses now
+piaz-switch enroll work --provider codex --sign-in   # sign in to another account in a private folder
+piaz-switch                                          # every account, with its usage
+piaz-switch use work                                 # switch; restart a running Codex afterwards</code></pre>
+
+<h2>What else does Piaz Switch show for Codex?</h2>
+<ul>
+  <li><strong>Usage and cost:</strong> the Usage pane reads Codex's own session logs in <code>~/.codex/sessions/</code> on your computer and prices the tokens at API list prices. It is an estimate, since Plus and Pro plans are billed differently, and the logs don't say which account ran a session, so cost isn't split by account.</li>
+  <li><strong>A chatgpt.com window per account:</strong> an account's menu offers <strong>Open chatgpt.com</strong> in a window that keeps that account's web sign-in (on a Mac this needs macOS 14 or later).</li>
+</ul>
+<p>Each account stays a separate ChatGPT account with its own plan and its own limits; Piaz Switch only decides which of your logins Codex reads.</p>

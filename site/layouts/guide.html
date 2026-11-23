@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- A guide, in both languages: build.mjs puts the guide's h1 (pages.mjs) and guides/<slug>.<lang>.html where the article goes. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- @seo -->
+<!-- @include head -->
+  </head>
+  <body>
+<!-- @include header -->
+
+    <main id="main" tabindex="-1" class="page-main">
+      <div class="article-wrap">
+<!-- @breadcrumb -->
+        <article class="article">
+          <p class="byline">
+            <span lang="vi">Bài của</span><span lang="en">By</span>
+            <a href="{{home}}#author">Ben Piaz</a>
+            <span aria-hidden="true">·</span>
+            <span lang="vi">Cập nhật</span><span lang="en">Updated</span>
+            <time datetime="{{updated}}">{{updated}}</time>
+          </p>
+<!-- @article -->
+        </article>
+
+        <section class="article-cta" aria-labelledby="article-cta-title">
+          <img src="/assets/icon.png" width="56" height="56" alt="" loading="lazy" />
+          <div class="article-cta-copy">
+            <h2 id="article-cta-title"><span lang="vi">Tải Piaz Switch</span><span lang="en">Download Piaz Switch</span></h2>
+            <p>
+              <span lang="vi">Miễn phí cho Windows 10/11 và macOS 11+. Bản mới nhất: {{version}}.</span>
+              <span lang="en">Free for Windows 10/11 and macOS 11+. Latest version: {{version}}.</span>
+            </p>
+          </div>
+          <a class="brand-button regular" href="{{home}}#download"><svg><use href="#i-download" /></svg><span lang="vi">Tải miễn phí</span><span lang="en">Download free</span></a>
+        </section>
+
+<!-- @related -->
+      </div>
+    </main>
+
+<!-- @include footer -->
+
+    <script src="/main.js" defer></script>
+  </body>
+</html>

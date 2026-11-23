@@ -1,0 +1,66 @@
+<p class="answer">Pro and Max plans give Claude Code two main limits: a session limit that resets five hours after your first message, and a weekly limit that resets at a fixed time each week. Both are shared with Claude on the web and desktop. Type <code>/usage</code> to see them, or use Piaz Switch to watch every account at once.</p>
+
+<h2>How does the five-hour session limit work?</h2>
+<p>Anthropic's help center says <a href="https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan" target="_blank" rel="noopener">Pro and Max plans have a five-hour session limit and a weekly limit</a>, and that these limits are shared across Claude and Claude Code: everything you do in either tool counts against the same allowance. Its article on <a href="https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work" target="_blank" rel="noopener">how usage limits work</a> explains when the session starts: "The period starts when you send your first message, and your limit resets in full five hours later."</p>
+<p>Three things follow from that:</p>
+<ul>
+  <li>The clock doesn't start until you send something. Between sessions there is no running period, so there is no reset time to show yet.</li>
+  <li>The reset gives you the full allowance back at once; it doesn't trickle back.</li>
+  <li>How much a session holds depends on your plan and on how you work. Anthropic's <a href="https://code.claude.com/docs/en/costs" target="_blank" rel="noopener">cost documentation</a> explains that Claude Code sends the whole conversation with every request, so a long session uses more per message, and that Opus costs more than Sonnet. The pages linked here give no fixed number of messages, so plan by the share used rather than by a count.</li>
+</ul>
+<p>Ultra works differently: Anthropic's <a href="https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan" target="_blank" rel="noopener">Claude Code plan article</a> says Ultra plans have a weekly limit and that verified Ultra accounts don't have a five-hour session limit.</p>
+
+<h2>How does the weekly limit work?</h2>
+<p>On top of the session limit there is a weekly one. According to the <a href="https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work" target="_blank" rel="noopener">help center</a>, weekly limits reset at a fixed time each week that is assigned to your account, and they apply across all models, while some plans also have a separate weekly limit for Fable. So two accounts rarely reset at the same moment, and an account can still have room in its five-hour session while its week is nearly used up.</p>
+<p>The weekly limit is the one that tends to surprise people: when it runs out, waiting a few hours doesn't help, because nothing resets until the account's weekly reset time.</p>
+
+<h2>What happens when you reach a limit?</h2>
+<p>Anthropic's <a href="https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan" target="_blank" rel="noopener">Claude Code plan article</a> says you'll see warning messages as you approach any limit. When you reach one, Claude Code's message names the limit, and Anthropic's <a href="https://code.claude.com/docs/en/costs" target="_blank" rel="noopener">cost documentation</a> says it shows when that limit resets. The same documentation adds two useful details:</p>
+<ul>
+  <li>"You've hit your session limit" and "You've hit your weekly limit" apply to all models, so switching models with <code>/model</code> doesn't bring access back.</li>
+  <li>A model-specific message, such as one for Opus, is different: switching to a model outside that family with <code>/model</code> keeps you working.</li>
+</ul>
+<p>Your options are then to wait for the reset, turn on usage credits to keep going past the limit, or upgrade your plan; the <a href="https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan" target="_blank" rel="noopener">Claude Code plan article</a> lists the credit and upgrade options for each plan. If you hold separate accounts for separate work, such as a work seat and a personal plan, keep each piece of work in the account it belongs to: switching changes which account Claude Code uses, not how much any account has.</p>
+
+<h2>How to check what's left in Claude Code</h2>
+<ol>
+  <li>Open Claude Code in your terminal or editor.</li>
+  <li>Type <code>/usage</code>. The <a href="https://code.claude.com/docs/en/commands" target="_blank" rel="noopener">command reference</a> describes it as "Show session cost, plan usage limits, and activity stats"; <code>/cost</code> and <code>/stats</code> are aliases.</li>
+  <li>Read the plan usage bars for the session and the week. On Pro, Max, Ultra, Team and Enterprise plans, the same screen breaks down what counted against your limits; press <code>d</code> or <code>w</code> to switch that breakdown between the last day and the last week.</li>
+  <li>On claude.ai, <strong>Settings → Usage</strong> shows the current session and your next reset time too, as the <a href="https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work" target="_blank" rel="noopener">help center</a> explains.</li>
+</ol>
+<p>The bars come from Anthropic, so they include what you used on claude.ai and other devices. The breakdown underneath is different: the <a href="https://code.claude.com/docs/en/costs" target="_blank" rel="noopener">cost documentation</a> says it is worked out from session history on the computer you are on, so it leaves those out.</p>
+
+<h2>How to watch the limits of every account</h2>
+<p><code>/usage</code> shows the account Claude Code is signed in to. With a work and a personal account, or a team seat beside your own plan, you would have to switch to each one to look. Piaz Switch reads every account's limits for you, from the same Anthropic usage endpoint that <code>/usage</code> uses, with each account's own login:</p>
+<ul>
+  <li><strong>Every limit as a bar:</strong> the 5-hour session, the week, and per-model weekly limits such as "week Opus", each with the share used and when it resets.</li>
+  <li><strong>Pace:</strong> a tick shows where an even pace would be, so "13% over pace" warns you before the bar is full.</li>
+  <li><strong>Not started:</strong> a limit nobody has used since its last reset says so, instead of a reset time Anthropic hasn't set.</li>
+  <li><strong>All accounts together:</strong> with two or more accounts, a row adds up each limit over all of them, each weighted by its plan (a Max 20x counts 20 times a Pro).</li>
+  <li><strong>In Claude Code itself:</strong> <strong>Settings → Command line → Status line in Claude Code</strong> adds a line under every session with each account's 5-hour and weekly use, the one in use first with its pace.</li>
+</ul>
+<p>Readings refresh when the app starts, when you click <strong>Refresh</strong>, after a switch, and every 5 minutes. A parked account's login is renewed the way Claude Code would renew it, so its limits keep showing while you work in another account.</p>
+
+<figure class="article-figure">
+  <img src="/assets/accounts-light.webp" width="1720" height="1600" loading="lazy" alt="Three Claude Code accounts in Piaz Switch: Work on Max 20x at 42% of its 5-hour limit, 67% of its week and 18% of its weekly Opus limit; Personal on Pro at 12% and 31%; Side on Max 5x at 78% and 84%, each with reset times and pace" />
+  <figcaption>Each account's 5-hour, weekly and per-model limits, with reset times and pace. Screenshots use sample accounts.</figcaption>
+</figure>
+
+<h2>Can Piaz Switch switch before you run out?</h2>
+<p>Yes, for Claude Code, if you turn it on in <strong>Settings → Automation</strong>:</p>
+<ol>
+  <li>Turn on <strong>Switch Claude Code automatically</strong>.</li>
+  <li>Pick the share to switch at in <strong>Switch at</strong>, for example 90%.</li>
+  <li>Choose <strong>Use first</strong>: <strong>Most left</strong> moves you to the account with the most room; <strong>Week that resets first</strong> prefers the account whose week resets soonest, so its weekly allowance gets used before it resets.</li>
+</ol>
+<p>A notification says which account you moved to and why, with a <strong>Switch back</strong> button. Each account keeps its own limits; the switch only decides which of your accounts Claude Code uses next.</p>
+<p><strong>Warm-up</strong> starts a chosen account's next five-hour period as soon as the last one ends, with one short Haiku message, optionally only between hours you set. Since a session only starts with a first message, this means a fresh period is already running when you sit down.</p>
+
+<figure class="article-figure">
+  <img src="/assets/settings-light.webp" width="1720" height="1440" loading="lazy" alt="Piaz Switch settings: Switch Claude Code automatically turned on at 90%, a notification when the account in use runs out, and warm-up between 7 AM and 11 PM for two of three accounts" />
+  <figcaption>Automatic switching at 90% and warm-up for two accounts. Screenshots use sample accounts.</figcaption>
+</figure>
+
+<h2>Is the cost Piaz Switch shows what you pay?</h2>
+<p>No, and it doesn't claim to be. The <strong>Usage</strong> pane reads Claude Code's own session logs on your computer and prices each request's tokens at API list prices, so you can see what your work would cost on the API. Pro and Max subscriptions are billed differently, by plan, not per token. The logs also don't say which account ran a session, so cost isn't split by account. For what counts against your plan, trust the limits above.</p>

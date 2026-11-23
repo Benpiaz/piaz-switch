@@ -1,0 +1,73 @@
+<p class="answer">Cursor keeps one login at a time in its own settings database and reads it only when it starts. To use several Cursor accounts, add each one with Piaz Switch's <strong>Add Account</strong>, which uses Cursor's own browser sign-in, then pick the account you want: Piaz Switch closes Cursor, swaps the login and opens Cursor again. Save your work first.</p>
+
+<h2>Where does Cursor keep its login?</h2>
+<p>Cursor keeps its state in a database file called <code>state.vscdb</code>, inside the <code>User/globalStorage</code> folder of its app data. The login is the <code>cursorAuth/*</code> rows in it:</p>
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th scope="col">Computer</th><th scope="col">File that holds the login</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Windows</td><td><code>%APPDATA%\Cursor\User\globalStorage\state.vscdb</code></td></tr>
+    <tr><td>macOS</td><td><code>~/Library/Application Support/Cursor/User/globalStorage/state.vscdb</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p>There is one set of those rows, so Cursor is signed in to one account at a time. Signing in to another account inside Cursor replaces the login it had, and going back means signing in again through the browser. And don't sign out in Cursor to change accounts: signing out ends the login, the one Piaz Switch parked for that account included.</p>
+<p>Piaz Switch reads and writes only the <code>cursorAuth/*</code> rows. Nothing else in the database is touched: not Cursor's settings, not its machine IDs.</p>
+
+<h2>Why does Cursor have to close to switch?</h2>
+<p>Because Cursor reads those rows only when it starts: a login changed while Cursor runs would not reach it. So Piaz Switch never writes a login while Cursor is open. When you switch, it asks first, then closes Cursor the way closing its windows (Windows) or Quit (macOS) would, swaps the login, and opens Cursor again.</p>
+<p><strong>Save your work first.</strong> Whether unsaved files are kept or asked about is Cursor's own setting. If Cursor asks, answer it, then switch again. If Cursor isn't installed on the computer, Piaz Switch says so straight away instead of offering to restart it.</p>
+
+<h2>How to add a Cursor account</h2>
+<p>Cursor has no sign-in command Piaz Switch could run, so it uses Cursor's own browser sign-in: the same page and flow as Cursor's command line, whose <a href="https://cursor.com/docs/cli/reference/authentication" target="_blank" rel="noopener">login command</a> opens your default browser to authenticate with your Cursor account.</p>
+<ol>
+  <li><a href="{{home}}#download">Download Piaz Switch</a> and open it from the tray (Windows) or the menu bar (macOS).</li>
+  <li>If Cursor is already signed in to an account Piaz Switch doesn't manage yet, the window offers <strong>Name It</strong>, which parks that login as it is. Call it something like "work".</li>
+  <li>Click <strong>Add Account</strong> and choose Cursor, or use the small <strong>Add</strong> button on the Cursor group.</li>
+  <li>Cursor's sign-in page opens in your browser. It approves whoever that browser is signed in to on cursor.com, so for a different account, paste the link into a private window and sign in there.</li>
+  <li>Approve the sign-in. Piaz Switch receives the new login and parks it. Cursor itself, and the account it is using, are not touched.</li>
+</ol>
+<p>Repeat for each account you hold, such as a personal plan and a seat your team pays for.</p>
+
+<h2>How to switch Cursor accounts</h2>
+<ol>
+  <li>Save your work in Cursor.</li>
+  <li>Click the Piaz Switch icon and choose the Cursor account, or click <strong>Use</strong> on it in the window.</li>
+  <li>If Cursor is open, confirm when Piaz Switch asks. It closes Cursor, parks the login Cursor was using under its account, and writes the one you chose.</li>
+  <li>Cursor opens again, signed in to the other account.</li>
+</ol>
+<p>Every write is atomic, and a failed switch puts the old login back. From a terminal, <code>piaz-switch use &lt;name&gt;</code> switches a Cursor account too, but only while Cursor is closed.</p>
+
+<h2>What limits do you see for each Cursor account?</h2>
+<p>Piaz Switch shows the plan as Cursor's site names it, such as Plus or Pro, and the share of it used this period. It reads them from the same service Cursor's own usage panel uses, with each account's own login, when the app starts, when you click <strong>Refresh</strong>, after a switch, and every 5 minutes.</p>
+<p>The period depends on the plan. Cursor's <a href="https://cursor.com/help/models-and-usage/usage-limits" target="_blank" rel="noopener">usage limits page</a> says that on its current paid plans the included pool refreshes weekly, that on legacy plans usage resets monthly with your billing cycle, and that unused included usage doesn't roll over on either kind of plan. So the bar covers a week on weekly plans such as Plus, and a month on the older ones.</p>
+<ul>
+  <li><strong>All accounts together:</strong> with two or more Cursor accounts, a row adds up their use and pace, each weighted by its plan.</li>
+  <li><strong>Notify when a limit reaches the share</strong> (Settings → Automation) sends one notification per limit, with a <strong>Switch to …</strong> button for another of your accounts that has room. Switching Cursor is always your call.</li>
+  <li><strong>Expired logins:</strong> a parked Cursor login whose access token has lapsed shows as expired until you switch to it and Cursor renews it. Piaz Switch never refreshes a Cursor login itself.</li>
+</ul>
+
+<figure class="article-figure">
+  <img src="/assets/editors-light.webp" width="1720" height="1478" loading="lazy" alt="The Piaz Switch account list: a Cursor group with two Plus accounts, Studio1 in use at 38% of its week and Studio2 at 79%, headed by an All accounts together row at 59%; below it an Antigravity account named Main with its quota per model" />
+  <figcaption>Two Cursor accounts on weekly Plus plans, added up in an All accounts together row, and an Antigravity account with its quota per model. Screenshots use sample accounts.</figcaption>
+</figure>
+
+<h2>What doesn't Piaz Switch do for Cursor?</h2>
+<ul>
+  <li><strong>Command line:</strong> <code>piaz-switch</code> can't add a Cursor account (use the app), and switches one only while Cursor is closed.</li>
+  <li><strong>Automation:</strong> automatic switching and warm-up cover Claude Code only. For Cursor you get notifications, and you decide.</li>
+  <li><strong>Undocumented storage:</strong> support is built on what Cursor stores, which Cursor doesn't document and may change.</li>
+</ul>
+<p>For the command-line tools, see the guides to <a href="{{guides}}claude-code-multiple-accounts/">multiple Claude Code accounts</a> and <a href="{{guides}}codex-multiple-accounts/">multiple Codex accounts</a>.</p>
+
+<h2>What about Antigravity accounts?</h2>
+<p>Google's <a href="https://antigravity.google/docs/faq" target="_blank" rel="noopener">Antigravity FAQ</a> says that using third-party software, tools or services to access Antigravity is a violation of Google's Terms of Service and can result in suspension or termination of your account, and that automating account rotation is not supported under consumer plans. Piaz Switch is third-party software that reads and writes Antigravity IDE's stored login. Here is what it does and doesn't do:</p>
+<ul>
+  <li>It switches Antigravity IDE only while the editor is closed: it closes the IDE, changes which saved login the IDE starts with, and opens it again.</li>
+  <li>It never calls Google. To add an account, it opens Antigravity IDE in a separate window with temporary data, and you sign in to Google there, in Antigravity's own screen. The quota it shows per model is what Antigravity itself last read.</li>
+  <li>It never switches Antigravity on its own: automatic switching is for Claude Code only.</li>
+  <li>It doesn't touch the Antigravity 2 app or its <code>agy</code> command line.</li>
+</ul>
+<p>Read Google's terms and decide for yourself whether to use Piaz Switch with your Antigravity accounts.</p>

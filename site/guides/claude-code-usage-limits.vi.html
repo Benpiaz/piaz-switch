@@ -1,0 +1,66 @@
+<p class="answer">Gói Pro và Max có hai hạn mức chính cho Claude Code: hạn mức phiên, reset năm giờ sau tin nhắn đầu tiên, và hạn mức tuần, reset vào giờ cố định mỗi tuần. Cả hai dùng chung với Claude trên web và desktop. Gõ <code>/usage</code> để xem, hoặc dùng Piaz Switch để theo dõi mọi tài khoản cùng lúc.</p>
+
+<h2>Hạn mức phiên 5 giờ hoạt động thế nào?</h2>
+<p>Trung tâm trợ giúp của Anthropic ghi rằng <a href="https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan" target="_blank" rel="noopener">gói Pro và Max có hạn mức phiên năm giờ và hạn mức tuần</a>, và hai hạn mức này dùng chung giữa Claude và Claude Code: mọi thứ bạn làm ở công cụ nào cũng trừ vào cùng một phần. Bài <a href="https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work" target="_blank" rel="noopener">hạn mức hoạt động thế nào</a> giải thích lúc phiên bắt đầu: <span lang="en-US">“The period starts when you send your first message, and your limit resets in full five hours later.”</span> Tức là khoảng năm giờ tính từ tin nhắn đầu tiên, hết năm giờ thì hạn mức được trả lại đầy đủ.</p>
+<p>Từ đó có ba điều đáng nhớ:</p>
+<ul>
+  <li>Đồng hồ chỉ chạy khi bạn gửi tin đầu tiên. Giữa hai phiên không có khoảng nào đang chạy, nên cũng chưa có giờ reset để hiện.</li>
+  <li>Khi reset, bạn nhận lại toàn bộ hạn mức một lần, không phải hồi dần.</li>
+  <li>Một phiên dùng được bao nhiêu tuỳ gói và cách bạn làm việc. <a href="https://code.claude.com/docs/en/costs" target="_blank" rel="noopener">Tài liệu chi phí</a> của Anthropic giải thích Claude Code gửi cả cuộc hội thoại theo mỗi yêu cầu, nên phiên càng dài thì mỗi tin càng tốn, và Opus tốn hơn Sonnet. Các trang được dẫn ở đây không đưa ra số tin nhắn cố định, nên bạn hãy tính theo phần trăm đã dùng thay vì đếm tin.</li>
+</ul>
+<p>Gói Ultra thì khác: <a href="https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan" target="_blank" rel="noopener">bài về Claude Code theo gói</a> của Anthropic ghi rằng gói Ultra có hạn mức tuần, và tài khoản Ultra đã xác minh không có hạn mức phiên năm giờ.</p>
+
+<h2>Hạn mức tuần hoạt động thế nào?</h2>
+<p>Ngoài hạn mức phiên còn có hạn mức tuần. Theo <a href="https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work" target="_blank" rel="noopener">trung tâm trợ giúp</a>, hạn mức tuần reset vào một giờ cố định mỗi tuần được gán riêng cho tài khoản của bạn, áp dụng cho mọi model, và một số gói còn có thêm hạn mức tuần riêng cho Fable. Vì vậy hai tài khoản hiếm khi reset cùng lúc, và một tài khoản vẫn có thể còn chỗ trong phiên năm giờ trong khi tuần đã gần cạn.</p>
+<p>Hạn mức tuần mới là cái hay làm người ta bất ngờ: khi nó hết, chờ vài tiếng cũng không giúp gì, vì không có gì reset cho tới giờ reset tuần của tài khoản.</p>
+
+<h2>Chạm hạn mức thì chuyện gì xảy ra?</h2>
+<p><a href="https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan" target="_blank" rel="noopener">Bài về Claude Code theo gói</a> của Anthropic ghi rằng bạn sẽ thấy cảnh báo khi sắp chạm bất kỳ hạn mức nào. Khi đã chạm, thông báo của Claude Code ghi rõ đó là hạn mức nào, và <a href="https://code.claude.com/docs/en/costs" target="_blank" rel="noopener">tài liệu chi phí</a> của Anthropic nói thông báo này cho biết khi nào hạn mức đó reset. Cũng tài liệu đó có thêm hai chi tiết đáng biết:</p>
+<ul>
+  <li>Thông báo <span lang="en-US">“You've hit your session limit”</span> và <span lang="en-US">“You've hit your weekly limit”</span> áp dụng cho mọi model, nên đổi model bằng <code>/model</code> không giúp dùng tiếp được.</li>
+  <li>Thông báo riêng cho một model, ví dụ Opus, thì khác: đổi sang model thuộc dòng khác bằng <code>/model</code> là bạn làm tiếp được.</li>
+</ul>
+<p>Lúc đó bạn có thể chờ tới giờ reset, bật usage credits để dùng tiếp quá hạn mức, hoặc nâng gói; <a href="https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan" target="_blank" rel="noopener">bài về Claude Code theo gói</a> liệt kê các lựa chọn credits và nâng gói cho từng gói. Nếu bạn có các tài khoản riêng cho những việc riêng, ví dụ một chỗ trong team ở công ty và một gói cá nhân, hãy làm việc nào bằng đúng tài khoản của việc đó: đổi tài khoản chỉ đổi tài khoản mà Claude Code dùng, không làm tài khoản nào có thêm hạn mức.</p>
+
+<h2>Cách xem còn bao nhiêu ngay trong Claude Code</h2>
+<ol>
+  <li>Mở Claude Code trong terminal hoặc trình soạn code.</li>
+  <li>Gõ <code>/usage</code>. <a href="https://code.claude.com/docs/en/commands" target="_blank" rel="noopener">Danh sách lệnh</a> mô tả lệnh này là <span lang="en-US">“Show session cost, plan usage limits, and activity stats”</span> (chi phí phiên, hạn mức của gói và thống kê hoạt động); <code>/cost</code> và <code>/stats</code> là tên gọi khác của nó.</li>
+  <li>Xem các thanh hạn mức của phiên và của tuần. Với gói Pro, Max, Ultra, Team và Enterprise, cùng màn hình đó còn phân tích những gì đã trừ vào hạn mức; nhấn <code>d</code> hoặc <code>w</code> để chuyển phần phân tích giữa ngày qua và tuần qua.</li>
+  <li>Trên claude.ai, mục <strong lang="en-US">Settings → Usage</strong> cũng cho xem phiên hiện tại và giờ reset kế tiếp, như <a href="https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work" target="_blank" rel="noopener">trung tâm trợ giúp</a> giải thích.</li>
+</ol>
+<p>Các thanh hạn mức lấy từ Anthropic nên đã tính cả phần bạn dùng trên claude.ai và máy khác. Phần phân tích bên dưới thì khác: <a href="https://code.claude.com/docs/en/costs" target="_blank" rel="noopener">tài liệu chi phí</a> ghi rằng nó được tính từ lịch sử phiên trên chính máy bạn đang dùng, nên không gồm những phần đó.</p>
+
+<h2>Cách theo dõi hạn mức của mọi tài khoản</h2>
+<p><code>/usage</code> chỉ cho xem tài khoản Claude Code đang đăng nhập. Nếu bạn có tài khoản công việc và tài khoản cá nhân, hay một chỗ trong team bên cạnh gói riêng, bạn phải đổi qua từng tài khoản mới xem được. Piaz Switch đọc hạn mức của mọi tài khoản giúp bạn, từ chính endpoint mức dùng của Anthropic mà <code>/usage</code> dùng, bằng login của từng tài khoản:</p>
+<ul>
+  <li><strong>Mỗi hạn mức là một thanh:</strong> phiên 5 giờ, tuần, và hạn mức tuần theo model như "tuần Opus", kèm phần trăm đã dùng và giờ reset.</li>
+  <li><strong>Nhịp dùng:</strong> một vạch cho biết nhịp đều nằm ở đâu, nên dòng "vượt nhịp 13%" cảnh báo bạn trước khi thanh đầy.</li>
+  <li><strong>Chưa bắt đầu:</strong> hạn mức chưa ai dùng từ lần reset trước sẽ ghi rõ như vậy, thay vì hiện một giờ reset mà Anthropic chưa đặt.</li>
+  <li><strong>Tổng tất cả tài khoản:</strong> khi có từ hai tài khoản, một dòng cộng từng hạn mức của tất cả lại, mỗi tài khoản cân theo gói (Max 20x tính gấp 20 lần Pro).</li>
+  <li><strong>Ngay trong Claude Code:</strong> <strong>Cài đặt → Dòng lệnh → Status line trong Claude Code</strong> thêm một dòng trạng thái dưới mỗi phiên, hiện mức dùng 5 giờ và tuần của từng tài khoản, tài khoản đang dùng đứng đầu kèm nhịp dùng.</li>
+</ul>
+<p>Số liệu được làm mới khi app khởi động, khi bạn bấm <strong>Làm mới</strong>, sau mỗi lần đổi, và cứ 5 phút một lần. Login của tài khoản đã cất được gia hạn đúng cách Claude Code vẫn làm, nên hạn mức của nó vẫn hiện trong lúc bạn làm việc bằng tài khoản khác.</p>
+
+<figure class="article-figure">
+  <img src="/assets/accounts-light.webp" width="1720" height="1600" loading="lazy" alt="Ba tài khoản Claude Code trong Piaz Switch: Work gói Max 20x đã dùng 42% hạn mức 5 giờ, 67% tuần và 18% hạn mức tuần Opus; Personal gói Pro 12% và 31%; Side gói Max 5x 78% và 84%, mỗi cái kèm giờ reset và nhịp dùng" />
+  <figcaption>Hạn mức 5 giờ, tuần và theo model của từng tài khoản, kèm giờ reset và nhịp dùng. Ảnh chụp dùng tài khoản mẫu.</figcaption>
+</figure>
+
+<h2>Piaz Switch có tự đổi trước khi hết hạn mức không?</h2>
+<p>Có, với Claude Code, nếu bạn bật trong <strong>Cài đặt → Tự động</strong>:</p>
+<ol>
+  <li>Bật <strong>Tự động chuyển Claude Code</strong>.</li>
+  <li>Chọn mức để chuyển ở <strong>Chuyển khi tới</strong>, ví dụ 90%.</li>
+  <li>Chọn <strong>Ưu tiên dùng trước</strong>: <strong>Còn nhiều nhất</strong> chuyển sang tài khoản còn nhiều chỗ nhất; <strong>Tuần reset sớm nhất</strong> ưu tiên tài khoản có tuần reset sớm nhất, để phần hạn mức tuần của nó được dùng trước khi reset.</li>
+</ol>
+<p>Một thông báo cho biết app đã chuyển sang tài khoản nào và vì sao, kèm nút <strong>Chuyển lại</strong>. Mỗi tài khoản vẫn giữ hạn mức riêng; việc chuyển chỉ quyết định Claude Code dùng tài khoản nào tiếp theo trong số các tài khoản của bạn.</p>
+<p><strong>Warm-up</strong> bắt đầu khung 5 giờ kế tiếp của các tài khoản được chọn ngay khi khung trước kết thúc, bằng một tin Haiku ngắn, có thể giới hạn trong khung giờ bạn đặt. Vì phiên chỉ bắt đầu khi có tin đầu tiên, nên khi bạn ngồi vào máy là đã có một khung mới đang chạy.</p>
+
+<figure class="article-figure">
+  <img src="/assets/settings-light.webp" width="1720" height="1440" loading="lazy" alt="Cài đặt của Piaz Switch: bật tự động chuyển Claude Code ở mức 90%, thông báo khi tài khoản đang dùng hết hạn mức, và warm-up từ 7 giờ sáng tới 11 giờ đêm cho hai trong ba tài khoản" />
+  <figcaption>Tự chuyển ở mức 90% và warm-up cho hai tài khoản. Ảnh chụp dùng tài khoản mẫu, giao diện tiếng Anh.</figcaption>
+</figure>
+
+<h2>Chi phí Piaz Switch hiện có phải số tiền bạn trả không?</h2>
+<p>Không, và app cũng không nói vậy. Pane <strong>Mức dùng</strong> đọc log phiên của chính Claude Code trên máy bạn và quy token của từng yêu cầu ra giá API niêm yết, để bạn biết công việc đó nếu chạy qua API sẽ tốn bao nhiêu. Gói Pro và Max tính tiền theo gói, không theo token. Log cũng không ghi phiên nào chạy bằng tài khoản nào, nên chi phí không tách theo tài khoản. Muốn biết phần đã trừ vào gói, hãy xem các hạn mức ở trên.</p>

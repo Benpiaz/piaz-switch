@@ -1,0 +1,76 @@
+<p class="answer">Claude Code keeps one login at a time, and <code>/login</code> replaces it. To use several accounts on one computer, either give each its own config folder with <code>CLAUDE_CONFIG_DIR</code>, or let Piaz Switch park each account's login and put the one you pick where Claude Code reads it, in one click. Open sessions follow the switch.</p>
+
+<figure class="article-figure">
+  <img src="/assets/accounts-light.webp" width="1720" height="1600" loading="lazy" alt="The Piaz Switch window with three Claude Code accounts, Work, Personal and Side, each with its plan, 5-hour and weekly use and reset times, and a Codex account below" />
+  <figcaption>Three Claude Code accounts side by side, each with its plan, limits and reset times. Screenshots use sample accounts.</figcaption>
+</figure>
+
+<h2>Why does <code>/login</code> lose the account you had?</h2>
+<p>Claude Code stores one claude.ai login per configuration folder. Anthropic's <a href="https://code.claude.com/docs/en/authentication" target="_blank" rel="noopener">authentication docs</a> say where: on Windows and Linux in <code>.credentials.json</code> inside the <code>.claude</code> folder of your home directory, and on macOS in the encrypted macOS Keychain. Claude Code also records whose login it is, in <code>oauthAccount</code> in <code>~/.claude.json</code>.</p>
+<p>The <a href="https://code.claude.com/docs/en/commands" target="_blank" rel="noopener">command reference</a> describes <code>/login</code> as "Sign in to your Anthropic account". It writes the new login over the one that was there, so signing in to your personal account throws away the work login you had a minute ago. Getting it back means signing in again, through the browser. <code>/logout</code> is worse for a login you meant to keep: it ends that login.</p>
+<p>That is fine with one account. It gets tedious when you have a work account and a personal one, a seat on a client's team plan, or a second subscription for a side project.</p>
+
+<h2>What are your options for several Claude Code accounts?</h2>
+<p>There are two clean ways to keep several accounts signed in.</p>
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><td></td><th scope="col">Separate config folders</th><th scope="col">Piaz Switch</th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row">How it works</th><td>Each account gets its own folder; you choose one when you start <code>claude</code></td><td>One Claude Code setup; only the login is swapped</td></tr>
+    <tr><th scope="row">Settings and history</th><td>Separate for each account</td><td>Shared by all accounts</td></tr>
+    <tr><th scope="row">Changing account</th><td>Start Claude Code again with the other folder</td><td>One click in the tray, window or command line</td></tr>
+    <tr><th scope="row">Seeing what's left</th><td>Check <code>/usage</code> in each folder</td><td>Every account's limits in one list</td></tr>
+  </tbody>
+</table>
+</div>
+<p>The first is Anthropic's own suggestion. Its <a href="https://code.claude.com/docs/en/authentication" target="_blank" rel="noopener">docs</a> recommend giving each account its own configuration directory and setting the <code>CLAUDE_CONFIG_DIR</code> environment variable when you start <code>claude</code>, for example with a <code>claude-work</code> alias. Each directory keeps its own settings, session history and login. That suits you if you want work and personal setups kept fully apart.</p>
+<p>Piaz Switch suits you if you want one setup, with the same settings, projects and history, and just a different account behind it.</p>
+
+<h2>How does Piaz Switch switch Claude Code accounts?</h2>
+<p>Piaz Switch is a free tray app for Windows and a menu bar app for macOS. A switch does two things:</p>
+<ol>
+  <li>It <strong>parks</strong> the live login under the account it belongs to. Accounts are told apart by the account and organization the login carries, not just its email, so two seats with one email stay separate.</li>
+  <li>It puts the chosen account's parked login where Claude Code reads it: <code>~/.claude/.credentials.json</code> on Windows or the Keychain item <code>Claude Code-credentials</code> on macOS, plus <code>oauthAccount</code> in <code>~/.claude.json</code> on both.</li>
+</ol>
+<p>Every write is atomic, and a failed switch rolls the live login back. The change takes effect at once: Claude Code sessions that are already open pick up the new account, with no restart and no sign-in.</p>
+<p>Parked logins never leave your computer. They are encrypted with AES-256-GCM in <code>~/.pitstop/vault/</code>, with the key in Windows Credential Manager or the macOS Keychain. There is no Piaz Switch server and no telemetry, and each login only ever goes to the service that issued it.</p>
+
+<h2>How to add a second Claude Code account</h2>
+<ol>
+  <li><a href="{{home}}#download">Download Piaz Switch</a> and open it. It lives in the system tray on Windows (maybe behind the <code>^</code> by the clock) or in the menu bar on macOS.</li>
+  <li>Open the window. If Claude Code is signed in to an account Piaz Switch doesn't manage yet, the window offers <strong>Name It</strong>, which parks that login as it is. Call it something like "work".</li>
+  <li>Click <strong>Add Account</strong>, or the small <strong>Add</strong> button on the Claude Code group. If your names follow a numbered series (ben1, ben2), the next one is filled in; change it or press Enter.</li>
+  <li>Sign in to the other account in the browser. Piaz Switch runs Claude Code's own sign-in, <code>claude auth login</code>, in a private, empty folder, so the account you are using is never touched.</li>
+  <li>Repeat for each account: personal, a client's team seat, a second subscription.</li>
+</ol>
+<p>Piaz Switch finds Claude Code even on a computer with only the Claude app or the Claude Code extension of VS Code or Cursor: it signs in with the <code>claude</code> they carry. A <code>claude</code> command of your own comes first.</p>
+
+<h2>How to switch accounts</h2>
+<ul>
+  <li><strong>Tray or menu bar:</strong> click the icon and choose the account. A check marks the one in use, with each account's usage under its name.</li>
+  <li><strong>Window:</strong> click <strong>Use</strong> on the account.</li>
+  <li><strong>Windows taskbar:</strong> right-click Piaz Switch for a Jump List with <strong>Switch to …</strong> for each account.</li>
+  <li><strong>Notifications:</strong> when the account in use runs out, the notification offers <strong>Switch to …</strong> another account with room.</li>
+</ul>
+
+<h2>Can you switch from the terminal?</h2>
+<p>Yes. The <code>piaz-switch</code> command line ships in the Windows portable zip and on the release page for macOS:</p>
+<pre><code>piaz-switch enroll work --provider claude-code                 # park the login Claude Code uses now
+piaz-switch enroll personal --provider claude-code --sign-in   # sign in to another account, leaving that one alone
+piaz-switch                                                    # list accounts and their usage
+piaz-switch use personal                                       # switch</code></pre>
+<p><code>piaz-switch statusline</code> prints the line Claude Code can show under a session, with every account's 5-hour and weekly use; <strong>Settings → Command line</strong> adds it for you.</p>
+
+<h2>Can Claude Code switch by itself before an account runs out?</h2>
+<p>Yes, if you turn it on. In <strong>Settings → Automation</strong>, Piaz Switch can move Claude Code to another of your accounts when a limit of the one in use reaches a share you choose. <strong>Use first</strong> decides which account comes next: <strong>Most left</strong>, the one with the most room, or <strong>Week that resets first</strong>, so its weekly allowance gets used before it resets. It also respects your own choice: after you pick an account yourself, it won't move Claude Code away from it for a limit that was already past the share when you chose it, until that limit resets.</p>
+<p>Automatic switching and warm-up cover Claude Code only. The <a href="{{guides}}claude-code-usage-limits/">guide to Claude Code usage limits</a> explains the 5-hour and weekly limits these settings watch.</p>
+
+<h2>What should you avoid?</h2>
+<ul>
+  <li><strong>Don't add accounts with <code>/login</code>.</strong> It replaces the login in use without parking it first. Use <strong>Add Account</strong>.</li>
+  <li><strong>Don't log out in Claude Code.</strong> Logging out ends the login Piaz Switch parked, and that account then needs <strong>Sign In Again</strong>.</li>
+  <li><strong>Remember that each account has its own plan and limits.</strong> Anthropic's <a href="https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan" target="_blank" rel="noopener">help center</a> says usage limits are shared across Claude and Claude Code on that account, so chatting on claude.ai with your work account counts against the work account.</li>
+  <li><strong>Windows Credential Manager mode isn't seen.</strong> If you switched Claude Code on Windows to keep its login in Credential Manager (a feature flag), Piaz Switch, which reads <code>.credentials.json</code>, won't find it.</li>
+</ul>

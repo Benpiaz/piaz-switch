@@ -1,0 +1,63 @@
+<p class="answer">Codex chỉ giữ một login ChatGPT mỗi lúc, thường trong <code>~/.codex/auth.json</code>, và <code>codex login</code> thu hồi login bị thay. Để dùng nhiều tài khoản, hãy thêm từng cái bằng <strong>Thêm tài khoản</strong> của Piaz Switch (đăng nhập trong thư mục riêng), rồi chọn tài khoản trên khay. Codex đang chạy giữ tài khoản cũ tới khi bạn mở lại.</p>
+
+<h2>Codex giữ login ở đâu?</h2>
+<p><a href="https://learn.chatgpt.com/docs/auth" target="_blank" rel="noopener">Tài liệu đăng nhập Codex</a> của OpenAI nêu hai cách đăng nhập: bằng tài khoản ChatGPT, dùng phần Codex có sẵn trong gói của bạn, hoặc bằng API key, tính tiền theo giá API. Với đăng nhập ChatGPT, tài liệu nói Codex lưu login trong một file văn bản thường ở <code>~/.codex/auth.json</code>, hoặc trong kho mật khẩu của hệ điều hành nếu bạn cấu hình như vậy. Thư mục này là <code>CODEX_HOME</code>, mặc định là <code>~/.codex</code>.</p>
+<p>Khi đăng nhập bằng ChatGPT, bạn còn chọn workspace để làm việc, nên cùng một email có thể ứng với gói cá nhân và một workspace của công ty. CLI và extension trong IDE dùng chung login đã lưu.</p>
+<p>Piaz Switch làm việc với login trong <code>~/.codex/auth.json</code>, trên cả Windows lẫn macOS.</p>
+
+<h2>Sao không chạy lại <code>codex login</code> cho nhanh?</h2>
+<p>Vì đăng nhập lần hai sẽ làm mất lần một. <code>codex login</code> ghi login mới đè lên login đang dùng mà không giữ bản nào, và còn <strong>thu hồi</strong> login bị thay, nên dù bạn có sao lưu file <code>auth.json</code> cũ thì nó cũng không dùng được nữa. Còn <code>codex logout</code> thì xoá thông tin đăng nhập hiện tại, như <a href="https://learn.chatgpt.com/docs/auth" target="_blank" rel="noopener">tài liệu đăng nhập</a> ghi, và kết thúc hẳn login đó.</p>
+<p>Vậy muốn giữ nhiều tài khoản, bạn cần đăng nhập từng tài khoản ở chỗ khác và cất login của nó cẩn thận cho tới lúc cần. Piaz Switch làm đúng việc đó.</p>
+
+<h2>Cách thêm tài khoản Codex thứ hai</h2>
+<ol>
+  <li><a href="{{home}}#download">Tải Piaz Switch</a> rồi mở app từ khay hệ thống (Windows) hoặc thanh menu (macOS).</li>
+  <li>Nếu Codex đang đăng nhập sẵn, cửa sổ sẽ hiện nút <strong>Đặt tên</strong> cho tài khoản đó. Đặt tên (ví dụ "main") là login được cất lại nguyên trạng.</li>
+  <li>Bấm <strong>Thêm tài khoản</strong> rồi chọn Codex, hoặc bấm nút <strong>Thêm</strong> nhỏ ở nhóm Codex.</li>
+  <li>Đăng nhập tài khoản ChatGPT kia trong trình duyệt. Piaz Switch chạy <code>codex login</code> trong một thư mục riêng và trống rồi cất login vừa có. Tài khoản Codex đang dùng không bị đụng tới, và không có gì bị thu hồi.</li>
+  <li>Lặp lại với từng tài khoản, ví dụ một tài khoản Plus cá nhân và một tài khoản trong workspace của công ty.</li>
+</ol>
+<p>Trên Windows bạn không cần cài riêng Codex CLI. Chỉ cần app Codex từ Microsoft Store là đủ: Piaz Switch đăng nhập bằng <code>codex</code> có sẵn trong app. Trên macOS, app cũng tìm <code>codex</code> trong <code>Codex.app</code>. Nếu bạn tự cài lệnh <code>codex</code> thì lệnh đó luôn được dùng trước.</p>
+
+<figure class="article-figure">
+  <img src="/assets/accounts-light.webp" width="1720" height="1600" loading="lazy" alt="Cửa sổ Piaz Switch: các tài khoản Claude Code ở trên, bên dưới là tài khoản Codex tên Main dùng gói Plus, đang dùng, đã dùng 23% hạn mức 5 giờ và 41% hạn mức tuần" />
+  <figcaption>Tài khoản Codex nằm trong nhóm riêng, kèm gói, mức dùng 5 giờ và tuần cùng giờ reset. Ảnh chụp dùng tài khoản mẫu.</figcaption>
+</figure>
+
+<h2>Đổi tài khoản thế nào, và Codex đang chạy thì sao?</h2>
+<p>Bấm vào icon trên khay rồi chọn tài khoản, hoặc bấm <strong>Dùng</strong> trong cửa sổ. Piaz Switch cất login đang dùng vào đúng tài khoản của nó (phân biệt theo account và workspace ChatGPT, không chỉ theo email), rồi ghi login của tài khoản bạn chọn vào <code>~/.codex/auth.json</code>. Lần ghi là nguyên tử, đổi lỗi thì login cũ được trả lại.</p>
+<p>Sau đó mọi chuyện tuỳ vào việc Codex có đang chạy không:</p>
+<ul>
+  <li><strong>Phiên Codex mới</strong> sẽ dùng tài khoản mới.</li>
+  <li><strong>Codex đang chạy</strong> giữ tài khoản cũ cho tới khi bạn mở lại. Hãy làm xong hoặc tạm dừng việc đang chạy, thoát Codex rồi mở lại.</li>
+</ul>
+<p>Khác với Claude Code ở mấy điểm sau (xem bài <a href="{{guides}}claude-code-multiple-accounts/">nhiều tài khoản Claude Code</a>):</p>
+<ul>
+  <li><strong>Phiên đang chạy:</strong> các phiên Claude Code đang mở tự theo tài khoản mới ngay; Codex đang chạy thì giữ tài khoản cũ cho tới khi bạn mở lại.</li>
+  <li><strong>Tự động:</strong> tự đổi và warm-up chỉ có cho Claude Code, nên đổi tài khoản Codex luôn do bạn quyết.</li>
+  <li><strong>Gia hạn login:</strong> Piaz Switch tự gia hạn login Claude Code đã cất khi access token của nó hết hạn, nhưng không bao giờ làm mới login Codex, dù đang dùng hay đã cất. Tài khoản Codex đã cất mà access token hết hạn sẽ hiện là hết hạn cho tới khi bạn đổi sang nó và Codex tự gia hạn.</li>
+</ul>
+
+<h2>Xem hạn mức của từng tài khoản Codex ở đâu?</h2>
+<p><a href="https://learn.chatgpt.com/docs/pricing" target="_blank" rel="noopener">Trang giá Codex</a> của OpenAI giải thích gói ChatGPT của bạn có sẵn một phần mức dùng. Với Plus và Standard Business, phần này tính theo từng khoảng năm giờ (trang này ghi gói Pro hiện không có giới hạn năm giờ), và có thể có thêm giới hạn theo tuần. Gửi được bao nhiêu còn tuỳ gói và model. Trong một phiên Codex CLI, lệnh <code>/status</code> cho xem hạn mức còn lại, và trang này cũng chỉ tới bảng theo dõi mức dùng để xem hạn mức và giờ reset hiện tại.</p>
+<p>Cách đó chỉ xem được từng tài khoản một. Piaz Switch hiện hạn mức của mọi tài khoản, 5 giờ và tuần, trong một danh sách: đã dùng bao nhiêu phần trăm, khi nào reset, và bạn đang dùng nhanh hay chậm hơn nhịp đều. App đọc số liệu từ endpoint mức dùng của ChatGPT bằng chính login của từng tài khoản, lúc khởi động, khi bạn bấm <strong>Làm mới</strong>, sau mỗi lần đổi, và cứ 5 phút một lần.</p>
+<ul>
+  <li>Tài khoản chưa ai dùng sẽ ghi <strong>chưa bắt đầu</strong>: khoảng tính hạn mức, và giờ reset, bắt đầu từ lần dùng đầu tiên.</li>
+  <li>Tài khoản Codex đã cất mà access token hết hạn sẽ hiện là hết hạn thay vì hạn mức, cho tới khi bạn đổi sang nó (xem phần trên).</li>
+  <li>Khi có từ hai tài khoản Codex, dòng <strong>Tổng tất cả tài khoản</strong> cộng từng hạn mức của tất cả lại, có cân theo gói.</li>
+  <li><strong>Báo khi một giới hạn chạm mức</strong> (Cài đặt → Tự động) gửi một thông báo cho mỗi giới hạn, kèm nút <strong>Chuyển sang …</strong> một tài khoản còn chỗ. Đổi tài khoản Codex luôn do bạn quyết: tự đổi chỉ có cho Claude Code.</li>
+</ul>
+
+<h2>Làm từ dòng lệnh được không?</h2>
+<p>Được. Dòng lệnh <code>piaz-switch</code> có trong bản portable cho Windows và trên trang release cho macOS:</p>
+<pre><code>piaz-switch enroll main --provider codex             # cất login Codex đang dùng
+piaz-switch enroll work --provider codex --sign-in   # đăng nhập tài khoản khác trong thư mục riêng
+piaz-switch                                          # mọi tài khoản kèm mức dùng
+piaz-switch use work                                 # đổi; nhớ mở lại Codex đang chạy</code></pre>
+
+<h2>Piaz Switch còn cho xem gì với Codex?</h2>
+<ul>
+  <li><strong>Mức dùng và chi phí:</strong> pane Mức dùng đọc log phiên của chính Codex trong <code>~/.codex/sessions/</code> trên máy bạn và quy token ra giá API niêm yết. Đây chỉ là ước tính, vì gói Plus và Pro tính tiền khác, và log không ghi phiên nào chạy bằng tài khoản nào nên chi phí không tách theo tài khoản.</li>
+  <li><strong>Cửa sổ chatgpt.com riêng cho từng tài khoản:</strong> menu của tài khoản có <strong>Mở chatgpt.com</strong>, mở một cửa sổ giữ đăng nhập web riêng của tài khoản đó (trên Mac cần macOS 14 trở lên).</li>
+</ul>
+<p>Mỗi tài khoản vẫn là một tài khoản ChatGPT riêng, với gói và hạn mức riêng; Piaz Switch chỉ quyết định Codex đọc login nào trong số các login của bạn.</p>

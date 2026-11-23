@@ -1,8 +1,21 @@
-// The download page, served as static files by Cloudflare Workers.
-// Deploy: cd site && npx wrangler deploy
+// The download page and guides, served as static files by Cloudflare Workers.
+//
+// Deploy:  cd site && npx wrangler deploy
+//          (the "build" below runs `node build.mjs` first, which writes dist/)
+// Then:    node indexnow.mjs   (tells Bing and the other IndexNow engines what changed)
+//
+// If wrangler ever stops running the custom build, deploy with
+// `node build.mjs && npx wrangler deploy` instead.
+// The JSON-LD softwareVersion comes from CHANGELOG.md at build time: after a
+// release, deploy the site again so it shows the new version.
 {
   "name": "piaz-switch",
   "compatibility_date": "2026-11-01",
-  "assets": { "directory": "." },
+  "build": { "command": "node build.mjs" },
+  "assets": {
+    "directory": "dist",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  },
   "routes": [{ "pattern": "openvibecode.dev", "custom_domain": true }]
 }

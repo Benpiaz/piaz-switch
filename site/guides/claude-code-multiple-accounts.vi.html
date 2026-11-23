@@ -1,0 +1,76 @@
+<p class="answer">Claude Code chỉ giữ một login mỗi lúc, và <code>/login</code> ghi đè lên login đó. Để dùng nhiều tài khoản trên một máy, hãy cho mỗi tài khoản một thư mục cấu hình riêng bằng <code>CLAUDE_CONFIG_DIR</code>, hoặc để Piaz Switch cất login từng tài khoản và đổi bằng một cú bấm; các phiên đang mở tự đi theo.</p>
+
+<figure class="article-figure">
+  <img src="/assets/accounts-light.webp" width="1720" height="1600" loading="lazy" alt="Cửa sổ Piaz Switch với ba tài khoản Claude Code là Work, Personal và Side, mỗi tài khoản có gói, mức dùng 5 giờ và tuần cùng giờ reset, bên dưới là một tài khoản Codex" />
+  <figcaption>Ba tài khoản Claude Code đặt cạnh nhau, mỗi cái có gói, hạn mức và giờ reset riêng. Ảnh chụp dùng tài khoản mẫu.</figcaption>
+</figure>
+
+<h2>Vì sao <code>/login</code> làm mất tài khoản bạn đang dùng?</h2>
+<p>Claude Code lưu một login claude.ai cho mỗi thư mục cấu hình. <a href="https://code.claude.com/docs/en/authentication" target="_blank" rel="noopener">Tài liệu về đăng nhập</a> của Anthropic ghi rõ chỗ lưu: trên Windows và Linux là file <code>.credentials.json</code> trong thư mục <code>.claude</code> ở thư mục người dùng, còn trên macOS là Keychain (đã mã hoá). Ngoài ra Claude Code ghi lại login đó là của ai trong mục <code>oauthAccount</code> của file <code>~/.claude.json</code>.</p>
+<p>Trong <a href="https://code.claude.com/docs/en/commands" target="_blank" rel="noopener">danh sách lệnh</a>, <code>/login</code> được mô tả là <span lang="en-US">“Sign in to your Anthropic account”</span> (đăng nhập vào tài khoản Anthropic). Lệnh này ghi login mới đè lên login cũ, nên khi bạn đăng nhập tài khoản cá nhân thì login công việc lúc nãy mất luôn. Muốn dùng lại, bạn phải đăng nhập lại qua trình duyệt. Còn <code>/logout</code> thì tệ hơn với một login bạn muốn giữ: nó kết thúc hẳn login đó.</p>
+<p>Có một tài khoản thì không sao. Nhưng khi bạn có tài khoản công việc và tài khoản cá nhân, một chỗ trong gói team của khách hàng, hay thêm một gói cho dự án riêng, thì việc đăng nhập tới lui rất mất thời gian.</p>
+
+<h2>Có những cách nào để dùng nhiều tài khoản Claude Code?</h2>
+<p>Có hai cách gọn gàng để giữ nhiều tài khoản cùng đăng nhập.</p>
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><td></td><th scope="col">Mỗi tài khoản một thư mục cấu hình</th><th scope="col">Piaz Switch</th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row">Cách hoạt động</th><td>Mỗi tài khoản một thư mục; bạn chọn thư mục khi chạy <code>claude</code></td><td>Một bộ Claude Code duy nhất; chỉ đổi login</td></tr>
+    <tr><th scope="row">Cài đặt và lịch sử</th><td>Riêng cho từng tài khoản</td><td>Dùng chung cho mọi tài khoản</td></tr>
+    <tr><th scope="row">Khi đổi tài khoản</th><td>Mở lại Claude Code với thư mục kia</td><td>Một cú bấm ở khay, cửa sổ hoặc dòng lệnh</td></tr>
+    <tr><th scope="row">Xem còn bao nhiêu</th><td>Gõ <code>/usage</code> trong từng thư mục</td><td>Hạn mức mọi tài khoản trong một danh sách</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Cách thứ nhất là gợi ý của chính Anthropic. <a href="https://code.claude.com/docs/en/authentication" target="_blank" rel="noopener">Tài liệu</a> khuyên cho mỗi tài khoản một thư mục cấu hình riêng và đặt biến môi trường <code>CLAUDE_CONFIG_DIR</code> khi chạy <code>claude</code>, ví dụ qua một alias <code>claude-work</code>. Mỗi thư mục có cài đặt, lịch sử phiên và login riêng. Cách này hợp với bạn nếu muốn tách hẳn môi trường công việc và cá nhân.</p>
+<p>Piaz Switch hợp với bạn nếu muốn giữ nguyên một bộ cài đặt, dự án và lịch sử, chỉ đổi tài khoản đứng sau.</p>
+
+<h2>Piaz Switch đổi tài khoản Claude Code như thế nào?</h2>
+<p>Piaz Switch là app miễn phí nằm ở khay hệ thống (Windows) hoặc thanh menu (macOS). Mỗi lần đổi, app làm hai việc:</p>
+<ol>
+  <li><strong>Cất (park)</strong> login đang dùng vào đúng tài khoản của nó. App phân biệt tài khoản theo account và tổ chức mà login mang theo, không chỉ theo email, nên tài khoản cá nhân và chỗ trong team dùng chung một email vẫn được tách riêng.</li>
+  <li>Đặt login đã cất của tài khoản bạn chọn vào đúng chỗ Claude Code đọc: <code>~/.claude/.credentials.json</code> trên Windows hoặc mục Keychain <code>Claude Code-credentials</code> trên macOS, cùng với <code>oauthAccount</code> trong <code>~/.claude.json</code> ở cả hai.</li>
+</ol>
+<p>Mỗi lần ghi đều nguyên tử (atomic), đổi lỗi thì login cũ được khôi phục. Thay đổi có hiệu lực ngay: các phiên Claude Code đang mở tự dùng tài khoản mới, không cần khởi động lại hay đăng nhập lại.</p>
+<p>Login đã cất không bao giờ rời khỏi máy bạn. Chúng được mã hoá AES-256-GCM trong <code>~/.pitstop/vault/</code>, khoá nằm trong Windows Credential Manager hoặc macOS Keychain. Piaz Switch không có server, không có telemetry, và mỗi login chỉ được gửi tới đúng dịch vụ đã cấp nó.</p>
+
+<h2>Cách thêm tài khoản Claude Code thứ hai</h2>
+<ol>
+  <li><a href="{{home}}#download">Tải Piaz Switch</a> rồi mở app. App nằm ở khay hệ thống trên Windows (có thể ẩn sau dấu <code>^</code> cạnh đồng hồ) hoặc trên thanh menu của macOS.</li>
+  <li>Mở cửa sổ app. Nếu Claude Code đang đăng nhập một tài khoản mà Piaz Switch chưa quản lý, cửa sổ sẽ hiện nút <strong>Đặt tên</strong> để cất login đó nguyên trạng. Đặt tên kiểu "work" là được.</li>
+  <li>Bấm <strong>Thêm tài khoản</strong>, hoặc nút <strong>Thêm</strong> nhỏ ở nhóm Claude Code. Nếu bạn đặt tên theo dãy số (ben1, ben2) thì tên kế tiếp được điền sẵn; sửa lại hoặc nhấn Enter.</li>
+  <li>Đăng nhập tài khoản kia trong trình duyệt. Piaz Switch chạy chính bước đăng nhập của Claude Code, <code>claude auth login</code>, trong một thư mục riêng và trống, nên tài khoản bạn đang dùng không bị đụng tới.</li>
+  <li>Lặp lại với từng tài khoản: cá nhân, chỗ trong team của khách hàng, gói thứ hai.</li>
+</ol>
+<p>Piaz Switch vẫn tìm thấy Claude Code trên máy chỉ có app Claude hoặc extension Claude Code của VS Code hay Cursor: app đăng nhập bằng <code>claude</code> có sẵn bên trong chúng. Nếu bạn có lệnh <code>claude</code> riêng thì lệnh đó được dùng trước.</p>
+
+<h2>Cách đổi tài khoản</h2>
+<ul>
+  <li><strong>Khay hoặc thanh menu:</strong> bấm vào icon rồi chọn tài khoản. Tài khoản đang dùng có dấu tích, dưới mỗi tên là mức dùng của nó.</li>
+  <li><strong>Cửa sổ app:</strong> bấm <strong>Dùng</strong> ở tài khoản muốn đổi.</li>
+  <li><strong>Thanh tác vụ Windows:</strong> chuột phải vào Piaz Switch để mở Jump List, có <strong>Chuyển sang …</strong> cho từng tài khoản.</li>
+  <li><strong>Thông báo:</strong> khi tài khoản đang dùng hết hạn mức, thông báo có nút <strong>Chuyển sang …</strong> một tài khoản còn chỗ.</li>
+</ul>
+
+<h2>Đổi từ terminal được không?</h2>
+<p>Được. Dòng lệnh <code>piaz-switch</code> có sẵn trong bản portable cho Windows và trên trang release cho macOS:</p>
+<pre><code>piaz-switch enroll work --provider claude-code                 # cất login Claude Code đang dùng
+piaz-switch enroll personal --provider claude-code --sign-in   # đăng nhập tài khoản khác, không đụng tới tài khoản kia
+piaz-switch                                                    # liệt kê tài khoản và mức dùng
+piaz-switch use personal                                       # đổi tài khoản</code></pre>
+<p><code>piaz-switch statusline</code> in ra dòng trạng thái Claude Code có thể hiện dưới mỗi phiên, với mức dùng 5 giờ và tuần của mọi tài khoản; vào <strong>Cài đặt → Dòng lệnh</strong> để app tự thêm giúp bạn.</p>
+
+<h2>Claude Code có tự đổi trước khi một tài khoản hết hạn mức không?</h2>
+<p>Có, nếu bạn bật. Trong <strong>Cài đặt → Tự động</strong>, Piaz Switch có thể chuyển Claude Code sang một tài khoản khác của bạn khi một hạn mức của tài khoản đang dùng chạm tới tỉ lệ bạn đặt. Mục <strong>Ưu tiên dùng trước</strong> quyết định tài khoản tiếp theo: <strong>Còn nhiều nhất</strong>, hoặc <strong>Tuần reset sớm nhất</strong> để phần hạn mức tuần của tài khoản đó được dùng trước khi reset. App cũng tôn trọng lựa chọn của bạn: sau khi bạn tự chọn một tài khoản, app sẽ không tự chuyển đi vì một hạn mức đã vượt tỉ lệ ngay lúc bạn chọn, cho tới khi hạn mức đó reset.</p>
+<p>Tự đổi và warm-up hiện chỉ có cho Claude Code. Bài <a href="{{guides}}claude-code-usage-limits/">hạn mức Claude Code</a> giải thích khung 5 giờ và hạn mức tuần mà các cài đặt này theo dõi.</p>
+
+<h2>Nên tránh những gì?</h2>
+<ul>
+  <li><strong>Đừng thêm tài khoản bằng <code>/login</code>.</strong> Lệnh này thay login đang dùng mà không cất nó trước. Hãy dùng <strong>Thêm tài khoản</strong>.</li>
+  <li><strong>Đừng đăng xuất trong Claude Code.</strong> Đăng xuất sẽ huỷ luôn login mà Piaz Switch đã cất, và tài khoản đó phải <strong>Đăng nhập lại</strong>.</li>
+  <li><strong>Mỗi tài khoản có gói và hạn mức riêng.</strong> <a href="https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan" target="_blank" rel="noopener">Trung tâm trợ giúp</a> của Anthropic nói hạn mức được dùng chung giữa Claude và Claude Code trên cùng tài khoản, nên chat trên claude.ai bằng tài khoản công việc cũng trừ vào hạn mức của tài khoản công việc.</li>
+  <li><strong>Chế độ Windows Credential Manager không được hỗ trợ.</strong> Nếu bạn đã bật cờ để Claude Code trên Windows lưu login trong Credential Manager, Piaz Switch (vốn đọc <code>.credentials.json</code>) sẽ không thấy login đó.</li>
+</ul>

@@ -1,128 +1,14 @@
 <!doctype html>
-<html lang="vi" data-lang="vi">
+<!-- The home page, in both languages: build.mjs makes / (Vietnamese) and /en/ (English) from it. -->
+<html>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Piaz Switch — Đổi tài khoản Claude Code &amp; Codex trong một cú bấm</title>
-    <meta name="description" content="App miễn phí cho Windows và macOS: đổi qua lại nhiều tài khoản Claude Code và Codex mà không phải đăng xuất, xem hạn mức 5 giờ / tuần của từng tài khoản và chi phí token. Làm bởi Ben Piaz." />
-    <meta name="author" content="Ben Piaz" />
-    <link rel="canonical" href="https://openvibecode.dev/" />
-    <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="assets/icon.png" />
-    <meta name="theme-color" content="#f7f9fc" />
-
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Piaz Switch" />
-    <meta property="og:title" content="Piaz Switch — Đổi tài khoản Claude Code & Codex trong một cú bấm" />
-    <meta property="og:description" content="Miễn phí cho Windows và macOS. Không đăng xuất, xem hạn mức từng tài khoản, tự đổi khi sắp hết. Làm bởi Ben Piaz." />
-    <meta property="og:url" content="https://openvibecode.dev/" />
-    <meta property="og:image" content="https://openvibecode.dev/assets/og.png" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:creator" content="@benpiazai" />
-    <meta name="twitter:image" content="https://openvibecode.dev/assets/og.png" />
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css" />
-    <script>
-      // Pick the language before the first paint: a saved choice, else the browser's.
-      (function () {
-        try {
-          var saved = localStorage.getItem("lang");
-          var lang = saved || ((navigator.language || "vi").toLowerCase().indexOf("vi") === 0 ? "vi" : "en");
-          document.documentElement.setAttribute("data-lang", lang);
-          document.documentElement.lang = lang;
-        } catch (e) {}
-      })();
-    </script>
-    <script>
-      // PostHog web analytics for this site only (the app itself sends nothing).
-      !function(t,e){var o,n,p,r;e.__SV||(window.posthog&&window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSurveysLoaded onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey canRenderSurveyAsync identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug getPageViewId captureTraceFeedback captureTraceMetric".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
-      posthog.init("phc_xHNjqZBBYK2sCEaFrupAPbuKkN69bVVeirYPX88vMGDy", {
-        api_host: "https://us.i.posthog.com",
-        defaults: "2025-05-24",
-        person_profiles: "identified_only",
-      });
-      // Name the download clicks so they are easy to count: one event per installer.
-      document.addEventListener("click", function (e) {
-        var a = e.target.closest && e.target.closest('a[href*="/releases/latest/download/"]');
-        if (a && !a.closest("#install-dialog")) posthog.capture("download_clicked", { file: a.href.split("/").pop(), lang: document.documentElement.lang });
-      });
-    </script>
+    <!-- @seo -->
+<!-- @include head -->
   </head>
   <body>
-    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
-      <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5C5.73.5.5 5.73.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5Z"/></symbol>
-      <symbol id="i-youtube" viewBox="0 0 24 24"><path fill="currentColor" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.2 3.6-6.2 3.6Z"/></symbol>
-      <symbol id="i-x" viewBox="0 0 24 24"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></symbol>
-      <symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" d="M2 4.3 10 3.2v7.7H2V4.3Zm9-1.2L22 1.5v9.4H11V3.1ZM2 12h8v7.8l-8-1.1V12Zm9 0h11v9.5l-11-1.6V12Z"/></symbol>
-      <symbol id="i-apple" viewBox="0 0 24 24"><path fill="currentColor" d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.77-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-3-.79-1.54.02-2.96.9-3.76 2.28-1.6 2.78-.41 6.9 1.15 9.16.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.76-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.4-.92-2.42-3.65ZM14.1 5.85c.63-.77 1.06-1.83.94-2.89-.91.04-2.01.6-2.66 1.37-.58.67-1.1 1.75-.96 2.79 1.01.08 2.05-.52 2.68-1.27Z"/></symbol>
-      <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-5-5m5 5 5-5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
-      <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7M8 7h9v9"/></symbol>
-      <symbol id="i-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 15v2"/></g></symbol>
-      <symbol id="i-server-off" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/><path d="m2 2 20 20"/></g></symbol>
-      <symbol id="i-send" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M21 3 12 12"/><path d="M15 3h6v6"/></g></symbol>
-      <symbol id="i-repeat" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></g></symbol>
-      <symbol id="i-gauge" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14 15.5 9.5"/><path d="M3.3 18a10 10 0 1 1 17.4 0"/><circle cx="12" cy="14" r="1.2"/></g></symbol>
-      <symbol id="i-zap" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
-      <symbol id="i-flame" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 22c4 0 7-2.8 7-7 0-3.5-2.5-6.2-4.2-8-.3 2-1.3 3.4-2.8 4C12.6 7.6 11 4.6 8.5 2.5 8.8 6 5 8.6 5 15c0 4.2 3 7 7 7Z"/></symbol>
-      <symbol id="i-chart" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15v2M11 11v6M15 7v10M19 12v5"/></g></symbol>
-      <symbol id="i-terminal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M13 15h4"/></g></symbol>
-      <symbol id="i-refresh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></g></symbol>
-      <symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></g></symbol>
-      <symbol id="i-star" viewBox="0 0 24 24"><path fill="currentColor" d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/></symbol>
-      <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
-      <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
-      <symbol id="i-menu" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></symbol>
-      <symbol id="i-user" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></g></symbol>
-    </svg>
-
-    <a class="skip-link" href="#main">
-      <span lang="vi">Bỏ qua tới nội dung</span><span lang="en">Skip to content</span>
-    </a>
-
-    <!-- ========== nav ========== -->
-    <header class="site-header" id="top">
-      <div class="nav-surface">
-        <a class="wordmark" href="#top" aria-label="Piaz Switch">
-          <img src="assets/icon.png" width="32" height="32" alt="" />
-          <span>Piaz Switch</span>
-        </a>
-        <nav class="desktop-links" aria-label="Main">
-          <a href="#features"><span lang="vi">Tính năng</span><span lang="en">Features</span></a>
-          <a href="#how"><span lang="vi">Cách hoạt động</span><span lang="en">How it works</span></a>
-          <a href="#download"><span lang="vi">Tải về</span><span lang="en">Download</span></a>
-          <a href="#author"><span lang="vi">Tác giả</span><span lang="en">Author</span></a>
-          <a href="#faq"><span lang="vi">Hỏi đáp</span><span lang="en">FAQ</span></a>
-        </nav>
-        <div class="nav-actions">
-          <button class="lang-toggle" type="button" data-lang-toggle aria-label="Đổi ngôn ngữ / Change language">
-            <span class="lang-opt" data-opt="vi">VI</span><span class="lang-opt" data-opt="en">EN</span>
-          </button>
-          <a class="icon-link" href="https://github.com/Benpiaz/piaz-switch" target="_blank" rel="noopener" aria-label="GitHub"><svg><use href="#i-github" /></svg></a>
-          <a class="icon-link hide-sm" href="https://www.youtube.com/@benpiaz" target="_blank" rel="noopener" aria-label="YouTube @benpiaz"><svg><use href="#i-youtube" /></svg></a>
-          <a class="icon-link hide-sm" href="https://x.com/benpiazai" target="_blank" rel="noopener" aria-label="X @benpiazai"><svg><use href="#i-x" /></svg></a>
-          <a class="brand-button compact" href="#download" data-primary-download>
-            <svg class="os-icon"><use href="#i-download" /></svg>
-            <span lang="vi">Tải miễn phí</span><span lang="en">Download free</span>
-          </a>
-          <button class="menu-toggle" type="button" aria-controls="mobile-menu" aria-expanded="false" aria-label="Menu"><svg><use href="#i-menu" /></svg></button>
-        </div>
-      </div>
-      <nav class="mobile-menu" id="mobile-menu" hidden aria-label="Main">
-        <a href="#features"><span lang="vi">Tính năng</span><span lang="en">Features</span></a>
-        <a href="#how"><span lang="vi">Cách hoạt động</span><span lang="en">How it works</span></a>
-        <a href="#download"><span lang="vi">Tải về</span><span lang="en">Download</span></a>
-        <a href="#author"><span lang="vi">Tác giả</span><span lang="en">Author</span></a>
-        <a href="#faq"><span lang="vi">Hỏi đáp</span><span lang="en">FAQ</span></a>
-        <div class="mobile-social">
-          <a href="https://github.com/Benpiaz/piaz-switch" target="_blank" rel="noopener"><svg><use href="#i-github" /></svg>GitHub</a>
-          <a href="https://www.youtube.com/@benpiaz" target="_blank" rel="noopener"><svg><use href="#i-youtube" /></svg>YouTube</a>
-          <a href="https://x.com/benpiazai" target="_blank" rel="noopener"><svg><use href="#i-x" /></svg>X</a>
-        </div>
-      </nav>
-    </header>
+<!-- @include header -->
 
     <main id="main" tabindex="-1">
       <!-- ========== hero ========== -->
@@ -134,8 +20,8 @@
           </h1>
           <div class="hero-actions">
             <p>
-              <span lang="vi">Không đăng xuất, không mất phiên đang chạy. Xem mỗi tài khoản còn bao nhiêu hạn mức, và để app tự đổi sang tài khoản còn nhiều chỗ nhất khi sắp hết.</span>
-              <span lang="en">No signing out, no lost sessions. See how much every account has left, and let the app move you to the one with the most room before you run out.</span>
+              <span lang="vi">Piaz Switch là app miễn phí cho Windows và macOS để đổi tài khoản Claude Code, Codex, Cursor và Antigravity, không cần đăng xuất. App hiện mỗi tài khoản còn bao nhiêu hạn mức, và có thể tự chuyển Claude Code sang tài khoản khác khi sắp cạn.</span>
+              <span lang="en">Piaz Switch is a free Windows and macOS app that switches between your Claude Code, Codex, Cursor and Antigravity accounts without signing out. It shows how much each account has left, and can move Claude Code to another account with room before you run out.</span>
             </p>
             <div class="hero-download">
               <a class="brand-button regular" href="#download" data-primary-download>
@@ -147,7 +33,7 @@
               <a class="fine-print" href="#download">
                 <span lang="vi">Windows 10/11 và macOS 11+ (Apple Silicon &amp; Intel)</span>
                 <span lang="en">Windows 10/11 and macOS 11+ (Apple Silicon &amp; Intel)</span>
-                <span class="version-chip" data-version hidden></span>
+                <span class="version-chip" data-version>{{version}}</span>
               </a>
             </div>
           </div>
@@ -228,7 +114,7 @@
                 <span class="dot"></span><span class="dot"></span><span class="dot"></span>
                 <span class="window-title">Piaz Switch</span>
               </div>
-              <img data-shot-img src="assets/accounts-light.webp" width="1720" height="1600" alt="Piaz Switch: mỗi tài khoản với hạn mức 5 giờ, tuần và theo model" />
+              <img data-shot-img src="/assets/accounts-light.webp" width="1720" height="1600" fetchpriority="high" alt:vi="Piaz Switch: mỗi tài khoản với hạn mức 5 giờ, tuần và theo model" alt:en="Piaz Switch: every account with its 5-hour, weekly and per-model limits" />
               <figcaption class="window-caption" data-shot-caption>
                 <span lang="vi">Mọi tài khoản, hạn mức 5 giờ / tuần / theo model và nhịp dùng của bạn.</span>
                 <span lang="en">Every account with its 5-hour, weekly and per-model limits and your pace.</span>
@@ -325,8 +211,8 @@
             <span class="card-icon"><svg><use href="#i-gauge" /></svg></span>
             <h3><span lang="vi">Thấy rõ hạn mức</span><span lang="en">See every limit</span></h3>
             <p>
-              <span lang="vi">5 giờ, tuần và theo từng model, giờ reset và bạn đang dùng nhanh hay chậm hơn nhịp.</span>
-              <span lang="en">5-hour, weekly and per-model usage, reset times, and whether you're over or under pace.</span>
+              <span lang="vi">Mức dùng 5 giờ, tuần hoặc tháng, và theo từng model, kèm giờ reset và cho biết bạn đang dùng nhanh hay chậm hơn nhịp.</span>
+              <span lang="en">5-hour, weekly or monthly, and per-model usage, reset times, and whether you're over or under pace.</span>
             </p>
             <div class="mock-bars" aria-hidden="true">
               <div class="bar"><span class="lbl">5h</span><span class="track"><span class="fill ok" style="--w: 42%"></span><span class="pace" style="--p: 57%"></span></span><span class="pct">42%</span></div>
@@ -337,19 +223,19 @@
 
           <article class="card">
             <span class="card-icon"><svg><use href="#i-zap" /></svg></span>
-            <h3><span lang="vi">Tự đổi trước khi hết</span><span lang="en">Switches before you run out</span></h3>
+            <h3><span lang="vi">Tự đổi Claude Code trước khi hết</span><span lang="en">Switches Claude Code before you run out</span></h3>
             <p>
-              <span lang="vi">Khi tài khoản đang dùng sắp chạm trần, app chuyển sang tài khoản còn nhiều chỗ nhất.</span>
-              <span lang="en">When the account in use is about to hit its limit, the app moves to the one with the most room left.</span>
+              <span lang="vi">Khi một hạn mức của tài khoản Claude Code đang dùng chạm tỉ lệ bạn đặt, app chuyển Claude Code sang tài khoản khác: tài khoản còn nhiều chỗ nhất, hoặc tài khoản có tuần reset sớm nhất để hạn mức tuần không bị lãng phí — bạn chọn ở mục <b>Ưu tiên dùng trước</b> (<b>Cài đặt → Tự động</b>). Còn Codex, Cursor và Antigravity thì bạn tự đổi khi cần.</span>
+              <span lang="en">When a limit of the Claude Code account in use reaches the share you set, the app moves Claude Code to another account: the one with the most room left, or the one whose week resets first so no weekly quota goes to waste — your pick under <b>Use first</b> (<b>Settings → Automation</b>). You switch Codex, Cursor and Antigravity yourself.</span>
             </p>
           </article>
 
           <article class="card">
             <span class="card-icon"><svg><use href="#i-flame" /></svg></span>
-            <h3><span lang="vi">Warm-up cửa sổ 5 giờ</span><span lang="en">Warm up the 5-hour window</span></h3>
+            <h3><span lang="vi">Warm-up khung 5 giờ của Claude Code</span><span lang="en">Warm up Claude Code's 5-hour window</span></h3>
             <p>
-              <span lang="vi">Khởi động sẵn cửa sổ 5 giờ kế tiếp của tài khoản, để lúc cần là đã có hạn mức mới.</span>
-              <span lang="en">Start an account's next 5-hour window early, so fresh room is ready when you need it.</span>
+              <span lang="vi">Bắt đầu sẵn khung 5 giờ kế tiếp của tài khoản Claude Code bạn chọn ngay khi khung trước kết thúc, để lúc cần là đã có hạn mức mới.</span>
+              <span lang="en">Start a chosen Claude Code account's next 5-hour window as soon as the last one ends, so fresh room is ready when you need it.</span>
             </p>
           </article>
 
@@ -357,8 +243,8 @@
             <span class="card-icon"><svg><use href="#i-chart" /></svg></span>
             <h3><span lang="vi">Biết mình đã tiêu bao nhiêu</span><span lang="en">Know what you used</span></h3>
             <p>
-              <span lang="vi">Token và chi phí quy theo giá API, theo tool và theo ngày — tính từ log ngay trên máy bạn.</span>
-              <span lang="en">Tokens and cost at API prices, per tool and per day — worked out from the logs on your own machine.</span>
+              <span lang="vi">Token và chi phí của Claude Code và Codex quy theo giá API, theo từng tool và từng ngày — tính từ log ngay trên máy bạn.</span>
+              <span lang="en">Claude Code and Codex tokens and cost at API prices, per tool and per day — worked out from the logs on your own machine.</span>
             </p>
           </article>
 
@@ -367,8 +253,8 @@
               <span class="card-icon"><svg><use href="#i-terminal" /></svg></span>
               <h3><span lang="vi">Có cả dòng lệnh</span><span lang="en">A command line too</span></h3>
               <p>
-                <span lang="vi">Thích terminal? Lệnh <code>piaz-switch</code> làm được mọi thứ app làm: liệt kê, đổi, xem hạn mức.</span>
-                <span lang="en">Prefer the terminal? The <code>piaz-switch</code> command does what the app does: list, switch, check limits.</span>
+                <span lang="vi">Thích terminal? Lệnh <code>piaz-switch</code> làm được phần lớn việc của app: liệt kê, đổi tài khoản, xem hạn mức. Tài khoản Cursor và Antigravity thì thêm trong app, và từ terminal chỉ đổi được khi trình soạn đang đóng.</span>
+                <span lang="en">Prefer the terminal? The <code>piaz-switch</code> command does most of what the app does: list, switch, check limits. Add Cursor and Antigravity accounts in the app; from the terminal they switch only while the editor is closed.</span>
               </p>
             </div>
             <pre class="mock-term" aria-hidden="true"><span class="p">$</span> piaz-switch list
@@ -386,6 +272,20 @@
               <span lang="vi">Báo khi có bản mới, kiểm tra chữ ký rồi cài trong một cú bấm. Tài khoản và cài đặt giữ nguyên.</span>
               <span lang="en">Tells you when a new version is out, checks its signature and installs in one click. Accounts and settings stay.</span>
             </p>
+          </article>
+
+          <article class="card bento-strip">
+            <span class="card-icon"><svg><use href="#i-user" /></svg></span>
+            <div class="bento-copy">
+              <h3><span lang="vi">Có cả Cursor và Antigravity</span><span lang="en">Cursor &amp; Antigravity too</span></h3>
+              <p>
+                <span lang="vi">Thêm tài khoản Cursor và Antigravity IDE ngay cạnh Claude Code và Codex. Xem gói Cursor với phần đã dùng trong kỳ, và hạn mức theo từng model của Antigravity. Hai trình soạn này chỉ đọc login lúc khởi động, nên khi đổi, app sẽ hỏi bạn, đóng trình soạn, đổi rồi mở lại — nhớ lưu file trước nhé. Với Antigravity, hãy đọc <a href="https://antigravity.google/docs/faq" target="_blank" rel="noopener">phần hỏi đáp của Antigravity</a> trước: Google ghi rằng dùng phần mềm bên thứ ba để truy cập Antigravity có thể dẫn tới việc tạm khoá hoặc chấm dứt tài khoản.</span>
+                <span lang="en">Add Cursor and Antigravity IDE accounts beside Claude Code and Codex. See Cursor's plan and how much of this period you've used, and Antigravity's quota per model. Both editors read their login only when they start, so to switch, the app asks, closes the editor, switches and opens it again — save your work first. For Antigravity, read Google's <a href="https://antigravity.google/docs/faq" target="_blank" rel="noopener">Antigravity FAQ</a> first: using third-party software to access it can result in suspension or termination of your account.</span>
+              </p>
+            </div>
+            <div class="chips" aria-hidden="true">
+              <span class="chip">Claude Code</span><span class="chip">Codex</span><span class="chip on">Cursor</span><span class="chip on">Antigravity</span>
+            </div>
           </article>
 
           <article class="card bento-strip">
@@ -415,8 +315,8 @@
             <span class="step-n">1</span>
             <h3><span lang="vi">Tải và mở app</span><span lang="en">Download and open</span></h3>
             <p>
-              <span lang="vi">App nằm ở khay hệ thống (Windows) hoặc thanh menu (macOS). Bạn chỉ cần Claude Code và/hoặc Codex CLI đã đăng nhập một lần.</span>
-              <span lang="en">It lives in the system tray (Windows) or the menu bar (macOS). You just need Claude Code and/or the Codex CLI signed in once.</span>
+              <span lang="vi">App nằm ở khay hệ thống (Windows) hoặc thanh menu (macOS). Bạn chỉ cần đã đăng nhập một lần vào công cụ mình dùng: <a href="https://code.claude.com/docs/en/overview" target="_blank" rel="noopener">Claude Code</a>, <a href="https://github.com/openai/codex" target="_blank" rel="noopener">Codex</a>, <a href="https://cursor.com" target="_blank" rel="noopener">Cursor</a> hoặc <a href="https://antigravity.google" target="_blank" rel="noopener">Antigravity IDE</a>.</span>
+              <span lang="en">It lives in the system tray (Windows) or the menu bar (macOS). You just need the tools you use signed in once: <a href="https://code.claude.com/docs/en/overview" target="_blank" rel="noopener">Claude Code</a>, <a href="https://github.com/openai/codex" target="_blank" rel="noopener">Codex</a>, <a href="https://cursor.com" target="_blank" rel="noopener">Cursor</a> or <a href="https://antigravity.google" target="_blank" rel="noopener">Antigravity IDE</a>.</span>
             </p>
           </li>
           <li class="card step">
@@ -445,7 +345,7 @@
           <h2 id="download-title"><span lang="vi">Chọn máy của bạn</span><span lang="en">Pick your computer</span></h2>
           <p class="lede">
             <span lang="vi">Miễn phí. Bản mới nhất</span><span lang="en">Free. Latest version</span>
-            <strong data-version-text>v0.4.0</strong>
+            <strong data-version-text>{{version}}</strong>
             · <a href="https://github.com/Benpiaz/piaz-switch/releases" target="_blank" rel="noopener"><span lang="vi">tất cả phiên bản</span><span lang="en">all versions</span></a>
             · <a href="https://github.com/Benpiaz/piaz-switch/blob/main/CHANGELOG.md" target="_blank" rel="noopener"><span lang="vi">có gì mới</span><span lang="en">what's new</span></a>
           </p>
@@ -463,7 +363,7 @@
               <span lang="vi">Bản portable (.zip, không cần cài)</span><span lang="en">Portable (.zip, no install)</span>
             </a>
             <p class="dl-note">
-              <span lang="vi">Nếu hiện “Windows protected your PC”: bấm <b>More info → Run anyway</b>. App chưa có chữ ký số, không phải virus.</span>
+              <span lang="vi">Nếu hiện <span lang="en-US">“Windows protected your PC”</span>: bấm <b lang="en-US">More info → Run anyway</b>. App chưa có chữ ký số, không phải virus.</span>
               <span lang="en">If you see “Windows protected your PC”: click <b>More info → Run anyway</b>. The app isn't code-signed yet.</span>
             </p>
           </article>
@@ -489,15 +389,15 @@
               <svg><use href="#i-download" /></svg><span lang="vi">Tải .dmg</span><span lang="en">Download .dmg</span>
             </a>
             <p class="dl-note">
-              <span lang="vi">Không chắc máy mình chip gì? Menu Apple → <b>About This Mac</b>: ghi “Chip Apple M…” là Apple Silicon.</span>
+              <span lang="vi">Không chắc máy mình chip gì? Menu Apple → <b lang="en-US">About This Mac</b>: ghi <span lang="en-US">“Chip Apple M…”</span> là Apple Silicon.</span>
               <span lang="en">Not sure which chip? Apple menu → <b>About This Mac</b>: “Chip Apple M…” means Apple Silicon.</span>
             </p>
           </article>
         </div>
 
         <p class="dl-foot">
-          <span lang="vi">Cần thêm: <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">Claude Code</a> và/hoặc <a href="https://github.com/openai/codex" target="_blank" rel="noopener">Codex CLI</a>, đã đăng nhập một lần. Dòng lệnh <code>piaz-switch</code> có sẵn trong bản portable Windows và trên <a href="https://github.com/Benpiaz/piaz-switch/releases/latest" target="_blank" rel="noopener">trang release</a> cho macOS.</span>
-          <span lang="en">You also need <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">Claude Code</a> and/or the <a href="https://github.com/openai/codex" target="_blank" rel="noopener">Codex CLI</a>, signed in once. The <code>piaz-switch</code> command line ships in the Windows portable zip and on the <a href="https://github.com/Benpiaz/piaz-switch/releases/latest" target="_blank" rel="noopener">release page</a> for macOS.</span>
+          <span lang="vi">Cần thêm công cụ bạn dùng, đã đăng nhập một lần: <a href="https://code.claude.com/docs/en/overview" target="_blank" rel="noopener">Claude Code</a>, <a href="https://github.com/openai/codex" target="_blank" rel="noopener">Codex</a> (CLI, hoặc app Codex trên Microsoft Store với Windows), <a href="https://cursor.com" target="_blank" rel="noopener">Cursor</a> và/hoặc <a href="https://antigravity.google" target="_blank" rel="noopener">Antigravity IDE</a>. Dòng lệnh <code>piaz-switch</code> có sẵn trong bản portable Windows và trên <a href="https://github.com/Benpiaz/piaz-switch/releases/latest" target="_blank" rel="noopener">trang release</a> cho macOS.</span>
+          <span lang="en">You also need the tools you use, signed in once: <a href="https://code.claude.com/docs/en/overview" target="_blank" rel="noopener">Claude Code</a>, <a href="https://github.com/openai/codex" target="_blank" rel="noopener">Codex</a> (the CLI, or on Windows the Codex app from the Microsoft Store), <a href="https://cursor.com" target="_blank" rel="noopener">Cursor</a> and/or <a href="https://antigravity.google" target="_blank" rel="noopener">Antigravity IDE</a>. The <code>piaz-switch</code> command line ships in the Windows portable zip and on the <a href="https://github.com/Benpiaz/piaz-switch/releases/latest" target="_blank" rel="noopener">release page</a> for macOS.</span>
         </p>
       </section>
 
@@ -521,6 +421,20 @@
         </div>
       </section>
 
+      <!-- ========== guides ========== -->
+      <section class="section" id="guides" aria-labelledby="guides-title">
+        <div class="section-head">
+          <p class="eyebrow"><span lang="vi">Hướng dẫn</span><span lang="en">Guides</span></p>
+          <h2 id="guides-title"><span lang="vi">Nhiều tài khoản, ít rắc rối hơn</span><span lang="en">Many accounts, fewer surprises</span></h2>
+          <p class="lede">
+            <span lang="vi">Vì sao <code>/login</code> làm mất login cũ, khung 5 giờ và hạn mức tuần chạy thế nào, đổi tài khoản Codex và Cursor ra sao — giải thích ngắn, có link tới tài liệu chính thức.</span>
+            <span lang="en">Why <code>/login</code> loses the login you had, how the 5-hour window and weekly limit work, and how Codex and Cursor accounts switch — short answers, linked to the official docs.</span>
+          </p>
+        </div>
+<!-- @guide-list -->
+        <div class="guides-more"><a class="ghost-button" href="{{guides}}"><span lang="vi">Tất cả hướng dẫn</span><span lang="en">All guides</span></a></div>
+      </section>
+
       <!-- ========== faq ========== -->
       <section class="section narrow" id="faq" aria-labelledby="faq-title">
         <div class="section-head">
@@ -531,8 +445,22 @@
           <details>
             <summary><span lang="vi">Piaz Switch có miễn phí không?</span><span lang="en">Is Piaz Switch free?</span></summary>
             <p>
-              <span lang="vi">Có, hoàn toàn miễn phí để dùng, kể cả cho công việc. Theo giấy phép Piaz Switch, bạn không được bán app này, cũng không được clone về để bán hay phát hành lại dưới tên khác.</span>
-              <span lang="en">Yes, completely free to use, at work too. Under the Piaz Switch License you may not sell it, or clone it to sell or republish under another name.</span>
+              <span lang="vi">Có, hoàn toàn miễn phí để dùng, kể cả cho công việc. Theo Giấy phép Piaz Switch, áp dụng cho mọi bản phát hành sau 0.6.2, bạn không được bán app này, cũng không được clone về để bán hay phát hành lại dưới tên khác. Các bản tới 0.6.2 được phát hành theo giấy phép MIT kèm Commons Clause, vốn cũng không cho phép bán.</span>
+              <span lang="en">Yes, completely free to use, at work too. Under the Piaz Switch License, which covers everything published after 0.6.2, you may not sell it, or clone it to sell or republish under another name. Versions up to 0.6.2 shipped under MIT with the Commons Clause, which rules out selling too.</span>
+            </p>
+          </details>
+          <details>
+            <summary><span lang="vi">Piaz Switch dùng được với những công cụ nào?</span><span lang="en">Which tools does Piaz Switch work with?</span></summary>
+            <p>
+              <span lang="vi">Claude Code và Codex, cùng hai trình soạn code Cursor và Antigravity IDE. Với Claude Code, đổi là có hiệu lực ngay và các phiên đang mở tự dùng tài khoản mới. Codex đang chạy giữ tài khoản cũ cho tới khi bạn mở lại. Cursor và Antigravity chỉ đọc login lúc khởi động, nên app hỏi bạn, đóng trình soạn, đổi rồi mở lại. Tự đổi và warm-up hiện chỉ có cho Claude Code. Trước khi dùng với Antigravity, hãy đọc <a href="https://antigravity.google/docs/faq" target="_blank" rel="noopener">phần hỏi đáp của Antigravity</a>: Google ghi rằng dùng phần mềm bên thứ ba để truy cập Antigravity là vi phạm điều khoản dịch vụ và có thể dẫn tới việc tạm khoá hoặc chấm dứt tài khoản.</span>
+              <span lang="en">Claude Code and Codex, plus the Cursor and Antigravity IDE editors. Claude Code switches at once and open sessions follow. A running Codex keeps the old account until you restart it. Cursor and Antigravity read their login only when they start, so the app asks, closes the editor, switches and opens it again. Automatic switching and warm-up are for Claude Code only. Before you use it with Antigravity, read Google's <a href="https://antigravity.google/docs/faq" target="_blank" rel="noopener">Antigravity FAQ</a>: it says using third-party software to access Antigravity violates Google's Terms of Service and can result in suspension or termination of your account.</span>
+            </p>
+          </details>
+          <details id="faq-open-source">
+            <summary><span lang="vi">Piaz Switch có phải mã nguồn mở không?</span><span lang="en">Is Piaz Switch open source?</span></summary>
+            <p>
+              <span lang="vi">Không. Mã nguồn được công khai trên <a href="https://github.com/Benpiaz/piaz-switch" target="_blank" rel="noopener">GitHub</a> theo <a href="https://github.com/Benpiaz/piaz-switch/blob/main/LICENSE" target="_blank" rel="noopener">Giấy phép Piaz Switch</a> (source-available), đây không phải giấy phép mã nguồn mở. Theo giấy phép này, bạn được dùng miễn phí, kể cả cho công việc, được đọc, kiểm tra và tự build để dùng riêng; nhưng không được bán, clone thành sản phẩm khác hay phát tán lại bản sao. Các bản tới 0.6.2 được phát hành theo giấy phép MIT kèm Commons Clause.</span>
+              <span lang="en">No. It is source-available: the code is public on <a href="https://github.com/Benpiaz/piaz-switch" target="_blank" rel="noopener">GitHub</a> under the <a href="https://github.com/Benpiaz/piaz-switch/blob/main/LICENSE" target="_blank" rel="noopener">Piaz Switch License</a>, which is not an open source license. Under it you may use Piaz Switch for free, at work too, and read, check and build it for yourself; you may not sell it, clone it into another product or give out copies. Versions up to 0.6.2 shipped under MIT with the Commons Clause.</span>
             </p>
           </details>
           <details>
@@ -545,15 +473,15 @@
           <details>
             <summary><span lang="vi">Sao Windows cảnh báo khi cài?</span><span lang="en">Why does Windows warn me?</span></summary>
             <p>
-              <span lang="vi">Bản Windows chưa có chứng chỉ ký số, nên lần cài đầu Windows cảnh báo một lần: bấm <b>More info → Run anyway</b>. Bản Mac đã được ký và Apple xác minh, không bị chặn.</span>
+              <span lang="vi">Bản Windows chưa có chứng chỉ ký số, nên lần cài đầu Windows cảnh báo một lần: bấm <b lang="en-US">More info → Run anyway</b>. Bản Mac đã được ký và Apple xác minh, không bị chặn.</span>
               <span lang="en">The Windows build isn't code-signed yet, so Windows warns once on the first install: click <b>More info → Run anyway</b>. The Mac build is signed and notarized by Apple, so it isn't blocked.</span>
             </p>
           </details>
           <details>
             <summary><span lang="vi">Đổi tài khoản có làm mất phiên đang chạy không?</span><span lang="en">Does switching break running sessions?</span></summary>
             <p>
-              <span lang="vi">Với Claude Code, các phiên đang mở tự dùng tài khoản mới ngay. Với Codex, phiên đang chạy giữ tài khoản cũ cho tới khi bạn mở lại.</span>
-              <span lang="en">Open Claude Code sessions pick up the new account right away. A running Codex keeps the old account until you restart it.</span>
+              <span lang="vi">Với Claude Code, các phiên đang mở tự dùng tài khoản mới ngay. Với Codex, phiên đang chạy giữ tài khoản cũ cho tới khi bạn mở lại. Cursor và Antigravity IDE thì phải khởi động lại, vì hai trình soạn này chỉ đọc login lúc mở: Piaz Switch hỏi bạn, đóng trình soạn, đổi rồi mở lại — nhớ lưu file trước nhé.</span>
+              <span lang="en">Open Claude Code sessions pick up the new account right away. A running Codex keeps the old account until you restart it. Cursor and Antigravity IDE read their login only when they start, so Piaz Switch asks, closes the editor, switches and opens it again — save your work first.</span>
             </p>
           </details>
           <details>
@@ -595,11 +523,11 @@
           <div class="cloud cl2"></div>
         </div>
         <div class="final-inner">
-          <img src="assets/icon.png" width="72" height="72" alt="" />
+          <img src="/assets/icon.png" width="72" height="72" alt="" loading="lazy" />
           <h2 id="cta-title"><span lang="vi">Thử ngay, miễn phí</span><span lang="en">Try it, for free</span></h2>
           <p>
-            <span lang="vi">Một cú bấm để đổi tài khoản. Không bao giờ bị kẹt vì hết hạn mức nữa.</span>
-            <span lang="en">One click to switch accounts. Never get stuck on a used-up limit again.</span>
+            <span lang="vi">Đổi tài khoản trong một cú bấm, và luôn thấy mỗi tài khoản còn bao nhiêu.</span>
+            <span lang="en">Switch accounts in one click, and always see what each one has left.</span>
           </p>
           <a class="brand-button regular glass" href="#download" data-primary-download>
             <svg><use href="#i-download" /></svg><span lang="vi">Tải Piaz Switch</span><span lang="en">Download Piaz Switch</span>
@@ -608,55 +536,11 @@
       </section>
     </main>
 
-    <!-- ========== footer ========== -->
-    <footer class="site-footer">
-      <div class="footer-grid">
-        <div class="footer-brand">
-          <a class="wordmark" href="#top"><img src="assets/icon.png" width="28" height="28" alt="" /><span>Piaz Switch</span></a>
-          <p>
-            <span lang="vi">Đổi tài khoản Claude Code &amp; Codex trong một cú bấm. Làm bởi</span>
-            <span lang="en">Switch Claude Code &amp; Codex accounts in one click. Made by</span>
-            <a href="#author">Ben Piaz</a>.
-          </p>
-          <div class="footer-social">
-            <a href="https://www.youtube.com/@benpiaz" target="_blank" rel="noopener" aria-label="YouTube @benpiaz"><svg><use href="#i-youtube" /></svg></a>
-            <a href="https://x.com/benpiazai" target="_blank" rel="noopener" aria-label="X @benpiazai"><svg><use href="#i-x" /></svg></a>
-            <a href="https://github.com/Benpiaz/piaz-switch" target="_blank" rel="noopener" aria-label="GitHub"><svg><use href="#i-github" /></svg></a>
-          </div>
-        </div>
-        <div class="footer-col">
-          <h4><span lang="vi">Sản phẩm</span><span lang="en">Product</span></h4>
-          <a href="#download"><span lang="vi">Tải về</span><span lang="en">Download</span></a>
-          <a href="#features"><span lang="vi">Tính năng</span><span lang="en">Features</span></a>
-          <a href="https://github.com/Benpiaz/piaz-switch/blob/main/CHANGELOG.md" target="_blank" rel="noopener"><span lang="vi">Có gì mới</span><span lang="en">Changelog</span></a>
-          <a href="https://github.com/Benpiaz/piaz-switch/releases" target="_blank" rel="noopener"><span lang="vi">Mọi phiên bản</span><span lang="en">All releases</span></a>
-        </div>
-        <div class="footer-col">
-          <h4><span lang="vi">Mã nguồn</span><span lang="en">Source</span></h4>
-          <a href="https://github.com/Benpiaz/piaz-switch" target="_blank" rel="noopener">GitHub</a>
-          <a href="https://github.com/Benpiaz/piaz-switch/issues" target="_blank" rel="noopener"><span lang="vi">Báo lỗi</span><span lang="en">Report a bug</span></a>
-          <a href="https://github.com/Benpiaz/piaz-switch/blob/main/LICENSE" target="_blank" rel="noopener"><span lang="vi">Giấy phép</span><span lang="en">License</span></a>
-          <a href="https://github.com/Benpiaz/piaz-switch/blob/main/SECURITY.md" target="_blank" rel="noopener"><span lang="vi">Bảo mật</span><span lang="en">Security</span></a>
-        </div>
-        <div class="footer-col">
-          <h4><span lang="vi">Tác giả</span><span lang="en">Author</span></h4>
-          <a href="https://www.youtube.com/@benpiaz" target="_blank" rel="noopener">YouTube @benpiaz</a>
-          <a href="https://x.com/benpiazai" target="_blank" rel="noopener">X @benpiazai</a>
-          <a href="https://github.com/Benpiaz" target="_blank" rel="noopener">GitHub @Benpiaz</a>
-        </div>
-      </div>
-      <div class="footer-bottom">
-        <span>© 2026 Ben Piaz · <span lang="vi">Miễn phí để dùng, không được bán</span><span lang="en">Free to use, not for sale</span></span>
-        <span>
-          <span lang="vi">Không liên kết với Anthropic hay OpenAI. Claude Code và Codex là thương hiệu của chủ sở hữu tương ứng.</span>
-          <span lang="en">Not affiliated with Anthropic or OpenAI. Claude Code and Codex are trademarks of their owners.</span>
-        </span>
-      </div>
-    </footer>
+<!-- @include footer -->
 
     <!-- ========== install guide, shown when a download starts ========== -->
     <dialog class="install-dialog" id="install-dialog" aria-labelledby="install-title">
-      <button class="install-close" type="button" data-install-close aria-label="Đóng / Close"><svg><use href="#i-plus" /></svg></button>
+      <button class="install-close" type="button" data-install-close aria-label:vi="Đóng" aria-label:en="Close"><svg><use href="#i-plus" /></svg></button>
       <div class="install-head">
         <span class="install-badge"><svg><use href="#i-download" /></svg></span>
         <div>
@@ -671,8 +555,8 @@
       <div data-guide="win-setup">
         <h3><span lang="vi">Cài đặt trên Windows</span><span lang="en">Install on Windows</span></h3>
         <ol class="install-steps">
-          <li><span lang="vi">Mở file <b>PiazSwitch-windows-x64-setup.exe</b> vừa tải (trong danh sách tải của trình duyệt hoặc thư mục <b>Downloads</b>). Nếu Edge báo file <i>“isn't commonly downloaded”</i>: bấm <b>…</b> → <b>Keep</b>.</span><span lang="en">Open <b>PiazSwitch-windows-x64-setup.exe</b> from your browser's downloads or the <b>Downloads</b> folder. If Edge says it <i>“isn't commonly downloaded”</i>: click <b>…</b> → <b>Keep</b>.</span></li>
-          <li><span lang="vi">Nếu hiện <i>“Windows protected your PC”</i>: bấm <b>More info</b> → <b>Run anyway</b>. App chưa có chữ ký số, không phải virus.</span><span lang="en">If you see <i>“Windows protected your PC”</i>: click <b>More info</b> → <b>Run anyway</b>. The app just isn't code-signed yet.</span></li>
+          <li><span lang="vi">Mở file <b>PiazSwitch-windows-x64-setup.exe</b> vừa tải (trong danh sách tải của trình duyệt hoặc thư mục <b lang="en-US">Downloads</b>). Nếu Edge báo file <i lang="en-US">“isn't commonly downloaded”</i>: bấm <b>…</b> → <b lang="en-US">Keep</b>.</span><span lang="en">Open <b>PiazSwitch-windows-x64-setup.exe</b> from your browser's downloads or the <b>Downloads</b> folder. If Edge says it <i>“isn't commonly downloaded”</i>: click <b>…</b> → <b>Keep</b>.</span></li>
+          <li><span lang="vi">Nếu hiện <i lang="en-US">“Windows protected your PC”</i>: bấm <b lang="en-US">More info</b> → <b lang="en-US">Run anyway</b>. App chưa có chữ ký số, không phải virus.</span><span lang="en">If you see <i>“Windows protected your PC”</i>: click <b>More info</b> → <b>Run anyway</b>. The app just isn't code-signed yet.</span></li>
           <li><span lang="vi">Cài xong, app nằm ở <b>khay hệ thống</b> góc phải dưới (có thể ẩn sau dấu <b>^</b>). Bấm vào để thêm tài khoản.</span><span lang="en">Once installed it lives in the <b>system tray</b> at the bottom right (maybe behind the <b>^</b>). Click it to add your accounts.</span></li>
         </ol>
       </div>
@@ -680,8 +564,8 @@
       <div data-guide="win-portable">
         <h3><span lang="vi">Dùng bản portable trên Windows</span><span lang="en">Use the portable build on Windows</span></h3>
         <ol class="install-steps">
-          <li><span lang="vi">Chuột phải file <b>.zip</b> vừa tải → <b>Extract All</b> để giải nén ra một thư mục.</span><span lang="en">Right-click the <b>.zip</b> → <b>Extract All</b> into a folder.</span></li>
-          <li><span lang="vi">Mở <b>Piaz Switch.exe</b> (không phải <b>piaz-switch.exe</b>, đó là bản dòng lệnh). Nếu hiện <i>“Windows protected your PC”</i>: bấm <b>More info</b> → <b>Run anyway</b>.</span><span lang="en">Open <b>Piaz Switch.exe</b> (not <b>piaz-switch.exe</b>, the command line). If you see <i>“Windows protected your PC”</i>: click <b>More info</b> → <b>Run anyway</b>.</span></li>
+          <li><span lang="vi">Chuột phải file <b>.zip</b> vừa tải → <b lang="en-US">Extract All</b> để giải nén ra một thư mục.</span><span lang="en">Right-click the <b>.zip</b> → <b>Extract All</b> into a folder.</span></li>
+          <li><span lang="vi">Mở <b>Piaz Switch.exe</b> (không phải <b>piaz-switch.exe</b>, đó là bản dòng lệnh). Nếu hiện <i lang="en-US">“Windows protected your PC”</i>: bấm <b lang="en-US">More info</b> → <b lang="en-US">Run anyway</b>.</span><span lang="en">Open <b>Piaz Switch.exe</b> (not <b>piaz-switch.exe</b>, the command line). If you see <i>“Windows protected your PC”</i>: click <b>More info</b> → <b>Run anyway</b>.</span></li>
           <li><span lang="vi">App nằm ở <b>khay hệ thống</b> góc phải dưới. Bản portable không tự cập nhật, hãy tải lại khi có bản mới.</span><span lang="en">It lives in the <b>system tray</b> at the bottom right. The portable build doesn't update itself; download it again for new versions.</span></li>
         </ol>
       </div>
@@ -689,20 +573,20 @@
       <div data-guide="mac">
         <h3><span lang="vi">Cài đặt trên Mac</span><span lang="en">Install on a Mac</span></h3>
         <ol class="install-steps">
-          <li><span lang="vi">Mở file <b>.dmg</b> vừa tải, kéo <b>Piaz Switch</b> vào <b>Applications</b>.</span><span lang="en">Open the <b>.dmg</b> and drag <b>Piaz Switch</b> into <b>Applications</b>.</span></li>
-          <li><span lang="vi">Mở <b>Piaz Switch</b> trong Applications (Mac hỏi thì bấm <b>Open</b>). Xong! Biểu tượng app nằm trên <b>thanh menu</b> góc trên bên phải.</span><span lang="en">Open <b>Piaz Switch</b> from Applications (click <b>Open</b> if your Mac asks). Done! Its icon is in the <b>menu bar</b> at the top right.</span></li>
+          <li><span lang="vi">Mở file <b>.dmg</b> vừa tải, kéo <b>Piaz Switch</b> vào <b lang="en-US">Applications</b>.</span><span lang="en">Open the <b>.dmg</b> and drag <b>Piaz Switch</b> into <b>Applications</b>.</span></li>
+          <li><span lang="vi">Mở <b>Piaz Switch</b> trong <span lang="en-US">Applications</span> (Mac hỏi thì bấm <b lang="en-US">Open</b>). Xong! Biểu tượng app nằm trên <b>thanh menu</b> góc trên bên phải.</span><span lang="en">Open <b>Piaz Switch</b> from Applications (click <b>Open</b> if your Mac asks). Done! Its icon is in the <b>menu bar</b> at the top right.</span></li>
         </ol>
       </div>
 
       <div class="install-foot">
         <p>
-          <span lang="vi">Cần có <b>Claude Code</b> và/hoặc <b>Codex CLI</b> đã đăng nhập một lần.</span>
-          <span lang="en">You need <b>Claude Code</b> and/or the <b>Codex CLI</b> signed in once.</span>
+          <span lang="vi">Cần có công cụ bạn dùng (<b>Claude Code</b>, <b>Codex</b>, <b>Cursor</b> hoặc <b>Antigravity IDE</b>) đã đăng nhập một lần.</span>
+          <span lang="en">You need the tools you use (<b>Claude Code</b>, <b>Codex</b>, <b>Cursor</b> or <b>Antigravity IDE</b>) signed in once.</span>
         </p>
         <button class="brand-button regular" type="button" data-install-close autofocus><span lang="vi">Đã hiểu</span><span lang="en">Got it</span></button>
       </div>
     </dialog>
 
-    <script src="main.js" defer></script>
+    <script src="/main.js" defer></script>
   </body>
 </html>
