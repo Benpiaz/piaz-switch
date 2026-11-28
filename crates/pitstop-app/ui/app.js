@@ -390,6 +390,7 @@ function renderNav() {
           title: sidebarCollapsed ? label : null,
           onclick: () => {
             pane = id;
+            if (id === "usage") countFeature("usage.open");
             render();
           },
         },
@@ -561,6 +562,9 @@ function renderAccounts(moves) {
   for (const tool of snap.tools) {
     if (tool.live.state === "unmanaged") callouts.push(tool.live.recorded ? misrecordedTip(tool) : nameTip(tool));
   }
+  // Asked once there are accounts, so a newcomer sees how to add one first.
+  const ask = snap.tools.some((tool) => tool.accounts.length) ? telemetryAsk() : null;
+  if (ask) callouts.push(ask);
   const keys = new Set(callouts.map((el) => el.dataset.callout));
   for (const el of callouts) {
     if (!shownCallouts.has(el.dataset.callout)) el.classList.add("enter");
@@ -1087,6 +1091,7 @@ const WEB_SITES = { "claude-code": "claude.ai", codex: "chatgpt.com" };
 async function openWebWindow(tool, account) {
   try {
     const opened = await invoke("open_web_window", { provider: tool.id, name: account.name });
+    countFeature("webWindow.open");
     if (opened === "browser") toast(t("siteInBrowser", { site: WEB_SITES[tool.id] }));
   } catch (error) {
     openAlert(t("couldntOpenSite", { site: WEB_SITES[tool.id] }), errorText(error));
@@ -1664,6 +1669,34 @@ const DIALOGS = {
     ];
   },
 
+  telemetryForget() {
+    const d = dialog;
+    const run = async () => {
+      d.busy = true;
+      renderDialog();
+      try {
+        telemetry = await invoke("forget_telemetry");
+        telemetryWaiting = null;
+        closeDialog();
+        toast(t("telemetryForgotten"), "check");
+        render();
+      } catch (error) {
+        d.busy = false;
+        d.error = error;
+        renderDialog();
+      }
+    };
+    return [
+      sheetHead(t("telemetryForgetTitle"), t("telemetryForgetMessage"), { tone: "danger", icon: "trash" }),
+      failureBox(t("couldntForgetTelemetry"), d.error),
+      buttons(
+        h("span", { class: "spacer" }),
+        keyed(h("button", { class: "button", disabled: d.busy, onclick: closeDialog, "data-autofocus": true }, t("cancel")), "cancel"),
+        keyed(h("button", { class: "button danger", disabled: d.busy, onclick: run }, t("telemetryForgetConfirm")), "primary"),
+      ),
+    ];
+  },
+
   forget() {
     const d = dialog;
     const tool = toolOf(d.provider);
@@ -2052,6 +2085,7 @@ function renderSettings() {
     updateGroup(),
     troubleshootGroup(),
     commandLineGroup(),
+    telemetryGroup(),
     h(
       "section",
       { class: "group" },
@@ -2331,6 +2365,144 @@ function commandLineGroup() {
   );
 }
 
+// ---------- settings: anonymous usage statistics ----------
+
+let telemetry = null; // what Settings shows, once read
+let telemetryAt = 0;
+let telemetryBusy = false;
+let telemetryWaiting = null; // the events waiting, while shown
+
+function loadTelemetry() {
+  telemetryAt = Date.now();
+  invoke("get_telemetry")
+    .then((view) => {
+      telemetry = view;
+      render();
+    })
+    .catch(() => {});
+}
+
+/** A feature used, for the statistics; the app counts it only when they are on. */
+function countFeature(feature) {
+  invoke("telemetry_feature", { feature }).catch(() => {});
+}
+
+function openPrivacy() {
+  invoke("open_link", { name: "privacy" }).catch((error) => openAlert(t("couldntOpen"), errorText(error)));
+}
+
+async function setTelemetry(on) {
+  if (telemetryBusy) return;
+  telemetryBusy = true;
+  render();
+  try {
+    telemetry = await invoke("set_telemetry", { on });
+    telemetryWaiting = null;
+  } catch (error) {
+    openAlert(t("couldntChange"), errorText(error));
+  }
+  telemetryBusy = false;
+  render();
+}
+
+async function toggleWaiting() {
+  if (telemetryWaiting) {
+    telemetryWaiting = null;
+    render();
+    return;
+  }
+  try {
+    telemetryWaiting = await invoke("telemetry_pending");
+  } catch (error) {
+    openAlert(t("couldntOpen"), errorText(error));
+    return;
+  }
+  render();
+}
+
+/** The question, once, in the accounts pane: nothing is sent without a yes. */
+function telemetryAsk() {
+  if (!telemetry || telemetry.choice !== "ask" || telemetry.lock) return null;
+  return noticeRow({
+    key: "telemetry-ask",
+    kind: "tip",
+    icon: "pulse",
+    title: t("telemetryAskTitle"),
+    lines: [t("telemetryAskDetail")],
+    actions: [
+      { title: t("telemetryAskYes"), kind: "primary", run: () => setTelemetry(true) },
+      { title: t("telemetryAskNo"), run: () => setTelemetry(false) },
+      { title: t("learnMore"), run: openPrivacy },
+    ],
+  });
+}
+
+function telemetryGroup() {
+  if (!telemetryBusy && Date.now() - telemetryAt > 30000) loadTelemetry();
+  const v = telemetry;
+  if (!v) return null;
+  const on = v.choice === "on" && !v.lock;
+  const send = toggle(on, t("telemetrySend"), () => setTelemetry(!on), "telemetry");
+  send.disabled = Boolean(v.lock) || telemetryBusy;
+  const status = on
+    ? [v.pending ? t("telemetryPending", { count: v.pending }) : null, v.lastSentAt ? t("telemetryLastSent", { time: ago(v.lastSentAt) }) : null]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const waiting = telemetryWaiting
+    ? [
+        telemetryWaiting.total > telemetryWaiting.events.length
+          ? h("p", { class: "help", text: t("telemetryWaitingSome", { shown: telemetryWaiting.events.length, total: telemetryWaiting.total }) })
+          : null,
+        h(
+          "pre",
+          { class: "update-notes", tabindex: "0", "aria-label": t("telemetryWhat") },
+          telemetryWaiting.events.length ? telemetryWaiting.events.map((event) => JSON.stringify(event, null, 2)).join("\n\n") : t("telemetryNothingWaiting"),
+        ),
+      ]
+    : null;
+  return h(
+    "section",
+    { class: "group" },
+    h("h2", { class: "group-head", text: t("telemetry") }),
+    h(
+      "div",
+      { class: "panel" },
+      h(
+        "div",
+        { class: "setting-row" + (v.lock ? " muted" : "") },
+        h(
+          "div",
+          null,
+          h("div", { class: "setting-name", text: t("telemetrySend") }),
+          h("p", { class: "help", text: v.lock ? t(`telemetryLocked_${v.lock}`) : t("telemetryHelp") }),
+          status ? h("p", { class: "help", text: status }) : null,
+        ),
+        send,
+      ),
+      h(
+        "div",
+        { class: "setting-row" },
+        h("div", null, h("div", { class: "setting-name", text: t("telemetryWhat") }), h("p", { class: "help", text: t("telemetryWhatHelp") }), waiting),
+        h(
+          "div",
+          { class: "about-links" },
+          keyed(button(telemetryWaiting ? t("telemetryHideWaiting") : t("telemetryShowWaiting"), toggleWaiting, "compact"), "telemetry-waiting"),
+          keyed(h("button", { class: "button compact", onclick: openPrivacy }, icon("external"), t("privacyPage")), "telemetry-privacy"),
+        ),
+      ),
+      v.hasId
+        ? h(
+            "div",
+            { class: "setting-row" },
+            h("div", null, h("div", { class: "setting-name", text: t("telemetryForget") }), h("p", { class: "help", text: t("telemetryForgetHelp") })),
+            keyed(button(t("telemetryForgetButton"), () => openDialog({ type: "telemetryForget" }), "compact"), "telemetry-forget"),
+          )
+        : null,
+    ),
+  );
+}
+
 // ---------- settings: troubleshoot (diagnostics, activity) ----------
 
 /** Pages of Settings, with a way back to it. */
@@ -2360,6 +2532,7 @@ function troubleshootGroup() {
 
 function openSubpage(id) {
   pane = id;
+  countFeature(`${id}.open`);
   render();
   if (id === "activity") loadActivity();
   else loadDiagnostics();
@@ -2708,6 +2881,7 @@ async function start() {
   if (!snap || fetched.revision >= snap.revision) snap = fetched;
   clearTimeout(early);
   render();
+  loadTelemetry();
   // A Jump List task may have asked for a dialog before this page listened;
   // then a newcomer is welcomed, unless a dialog is up.
   invoke("take_pending_dialog")

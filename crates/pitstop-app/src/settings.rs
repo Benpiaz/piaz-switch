@@ -39,6 +39,9 @@ pub struct Settings {
     pub check_updates: bool,
     /// The welcome sheet was seen, or there were accounts before it.
     pub welcomed: bool,
+    /// The answer to sending anonymous usage statistics: none until asked,
+    /// and nothing is sent without a yes.
+    pub telemetry: Option<bool>,
 }
 
 impl Default for Settings {
@@ -57,6 +60,7 @@ impl Default for Settings {
             warm_to: "23:00".into(),
             check_updates: true,
             welcomed: false,
+            telemetry: None,
         }
     }
 }
@@ -114,6 +118,7 @@ mod tests {
         assert_eq!(settings.warm_to, "23:00");
         assert!(settings.check_updates);
         assert!(!settings.welcomed);
+        assert_eq!(settings.telemetry, None, "nobody is opted in by an update");
     }
 
     #[test]

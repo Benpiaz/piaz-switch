@@ -291,8 +291,10 @@ fn renew_parked(app: &AppHandle) {
 }
 
 /// Add a change to the activity log; one that can't be written stops nothing.
+/// With statistics on, the change is also counted (never the account's name).
 pub fn log(host: &RealHost, entry: Entry) {
     let _ = activity::record(host, &entry);
+    crate::telemetry::on_activity(host, &entry);
 }
 
 /// The account `provider` is using now: its login's owner, or the record
@@ -379,6 +381,7 @@ fn start_read(app: &AppHandle) {
             inner.reads.ended(now())
         };
         refresh(&app);
+        crate::telemetry::after_read(&app);
         follow(&app, plan);
         run_duties(&app);
     });

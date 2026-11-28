@@ -1,0 +1,215 @@
+{
+  "schemaVersion": 1,
+  "about": "Every event Piaz Switch's anonymous usage statistics may hold, every field of it, and what each field may be. The app (crates/pitstop-core/src/telemetry/contract.rs) drops a field this list does not have and refuses an event it does not have; the server (site/worker/telemetry.js) refuses both. See telemetry/README.md.",
+  "formats": {
+    "uuid": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+    "installKey": "^[0-9a-f]{64}$",
+    "hour": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:00:00Z$",
+    "semver": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}(-[0-9A-Za-z.]{1,20})?$",
+    "osMajor": "^[0-9]{1,3}$",
+    "slug": "^[a-z0-9][a-z0-9.-]{0,31}$",
+    "code": "^[a-z][a-zA-Z0-9]{1,39}$"
+  },
+  "formatExamples": {
+    "uuid": { "valid": ["0b9d8c3e-5a7f-4c21-8e43-1d2f3a4b5c6d"], "invalid": ["0B9D8C3E-5A7F-4C21-8E43-1D2F3A4B5C6D", "0b9d8c3e-5a7f-1c21-8e43-1d2f3a4b5c6d", "not-a-uuid"] },
+    "installKey": { "valid": ["5f2c1e0a9b8d7c6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e"], "invalid": ["5f2c", "5F2C1E0A9B8D7C6E5F4A3B2C1D0E9F8A7B6C5D4E3F2A1B0C9D8E7F6A5B4C3D2E"] },
+    "hour": { "valid": ["2026-11-28T03:00:00Z"], "invalid": ["2026-11-28T03:12:00Z", "2026-11-28T03:00:00.000Z", "2026-11-28"] },
+    "semver": { "valid": ["0.7.0", "10.20.30", "1.0.0-beta.1"], "invalid": ["0.7", "v0.7.0", "0.7.0 beta", "0.7.0-"] },
+    "osMajor": { "valid": ["11", "15"], "invalid": ["", "1234", "11.2"] },
+    "slug": { "valid": ["opus", "claude-design", "gpt-5.5"], "invalid": ["Opus", "-opus", "a b", "ben@x.com", "a/b", "abcdefghijklmnopqrstuvwxyz0123456789"] },
+    "code": { "valid": ["done", "notLoggedIn", "rateLimited"], "invalid": ["Done", "d", "not-logged-in", "E_NET", "has space"] }
+  },
+  "batch": {
+    "schema": { "type": "integer", "min": 1, "max": 1000, "required": true },
+    "install": { "type": "string", "format": "installKey", "required": true },
+    "events": { "type": "array", "maxItems": 100, "required": true }
+  },
+  "envelope": {
+    "id": { "type": "string", "format": "uuid", "required": true },
+    "event": { "type": "string", "required": true },
+    "ts": { "type": "string", "format": "hour", "required": true },
+    "app": { "type": "string", "format": "semver", "required": true },
+    "channel": { "type": "string", "enum": ["release", "dev"], "required": true },
+    "os": { "type": "string", "enum": ["windows", "macos", "linux"], "required": true },
+    "osMajor": { "type": "string", "format": "osMajor", "nullable": true },
+    "arch": { "type": "string", "enum": ["x64", "arm64", "other"], "required": true },
+    "lang": { "type": "string", "enum": ["vi", "en"], "required": true }
+  },
+  "enums": {
+    "provider": ["claude-code", "codex", "cursor", "antigravity"],
+    "plan": ["free", "pro", "plus", "max-5x", "max-20x", "team", "business", "enterprise", "edu", "ultra", "other"],
+    "window": ["5h", "week", "week-model", "month", "pool", "other"],
+    "accounts": ["0", "1", "2", "3", "4-5", "6-10", "11+"],
+    "feature": ["usage.open", "activity.open", "diagnostics.open", "webWindow.open", "statusLine.add", "keepFresh.on", "update.install", "telemetry.preview"]
+  },
+  "events": {
+    "install.created": {
+      "when": {
+        "en": "Once, when you agree to send statistics and the app makes its random ID.",
+        "vi": "Một lần, khi bạn đồng ý gửi số liệu và app tạo ID ngẫu nhiên."
+      },
+      "fields": {}
+    },
+    "app.started": {
+      "when": {
+        "en": "Each time the app opens: how many accounts each tool has, as a range, and which automatic features are on.",
+        "vi": "Mỗi lần app mở: mỗi công cụ có bao nhiêu tài khoản (theo khoảng) và tính năng tự động nào đang bật."
+      },
+      "fields": {
+        "accountsClaude": { "type": "string", "enum": "accounts", "required": true },
+        "accountsCodex": { "type": "string", "enum": "accounts", "required": true },
+        "accountsCursor": { "type": "string", "enum": "accounts", "required": true },
+        "accountsAntigravity": { "type": "string", "enum": "accounts", "required": true },
+        "autoSwitch": { "type": "boolean", "required": true },
+        "autoSwitchAt": { "type": "integer", "min": 0, "max": 100, "nullable": true },
+        "useFirst": { "type": "string", "enum": ["mostLeft", "resetsSoonest"], "nullable": true },
+        "warmUp": { "type": "string", "enum": "accounts", "nullable": true },
+        "notifyRunOut": { "type": "boolean", "nullable": true },
+        "notifyNear": { "type": "boolean", "nullable": true },
+        "autostart": { "type": "boolean", "nullable": true }
+      }
+    },
+    "app.heartbeat": {
+      "when": {
+        "en": "Once a day while the app stays open, with the same fields as app.started.",
+        "vi": "Mỗi ngày một lần khi app vẫn mở, cùng các trường như app.started."
+      },
+      "fields": "app.started"
+    },
+    "app.updated": {
+      "when": {
+        "en": "The first time a new version opens: the version before and after.",
+        "vi": "Lần đầu một phiên bản mới mở: phiên bản trước và sau."
+      },
+      "fields": {
+        "from": { "type": "string", "format": "semver", "required": true },
+        "to": { "type": "string", "format": "semver", "required": true }
+      }
+    },
+    "account.added": {
+      "when": {
+        "en": "An account is added: the tool, how, its plan, and whether it worked. Never its name or email.",
+        "vi": "Một tài khoản được thêm: công cụ, cách thêm, gói, và có thành công không. Không bao giờ có tên hay email."
+      },
+      "fields": {
+        "provider": { "type": "string", "enum": "provider", "required": true },
+        "via": { "type": "string", "enum": ["signIn", "signInAgain", "enroll"], "required": true },
+        "plan": { "type": "string", "enum": "plan", "nullable": true },
+        "outcome": { "type": "string", "format": "code", "required": true }
+      }
+    },
+    "account.removed": {
+      "when": { "en": "An account is removed from Piaz Switch: the tool.", "vi": "Một tài khoản bị xoá khỏi Piaz Switch: công cụ." },
+      "fields": {
+        "provider": { "type": "string", "enum": "provider", "required": true }
+      }
+    },
+    "account.switched": {
+      "when": {
+        "en": "A switch, by you or automatic: the tool, why, which limit and how full it was, and whether it worked.",
+        "vi": "Một lần đổi tài khoản, do bạn hay tự động: công cụ, lý do, giới hạn nào và đã dùng bao nhiêu, có thành công không."
+      },
+      "fields": {
+        "provider": { "type": "string", "enum": "provider", "required": true },
+        "by": { "type": "string", "enum": ["manual", "auto"], "required": true },
+        "reason": { "type": "string", "enum": ["limit", "resetsFirst"], "nullable": true },
+        "window": { "type": "string", "enum": "window", "nullable": true },
+        "atPercent": { "type": "integer", "min": 0, "max": 100, "step": 5, "nullable": true },
+        "outcome": { "type": "string", "format": "code", "required": true }
+      }
+    },
+    "login.renewed": {
+      "when": { "en": "A parked login is renewed before it is read: the tool and how it went.", "vi": "Một login đã park được gia hạn trước khi đọc: công cụ và kết quả." },
+      "fields": {
+        "provider": { "type": "string", "enum": "provider", "required": true },
+        "outcome": { "type": "string", "format": "code", "required": true }
+      }
+    },
+    "warmup.ran": {
+      "when": { "en": "A warm-up starts an account's five-hour period: the tool and how it went.", "vi": "Một lần warm-up bắt đầu chu kỳ 5 giờ của một tài khoản: công cụ và kết quả." },
+      "fields": {
+        "provider": { "type": "string", "enum": "provider", "required": true },
+        "outcome": { "type": "string", "format": "code", "required": true }
+      }
+    },
+    "quota.snapshot": {
+      "when": {
+        "en": "Every 3 hours, for each account whose usage could be read: how full each limit is, to the nearest 5%. The account is a number (1, 2, 3…) that only means something on your computer.",
+        "vi": "Mỗi 3 giờ, cho từng tài khoản đọc được usage: mỗi giới hạn đã dùng bao nhiêu, làm tròn 5%. Tài khoản chỉ là một số thứ tự (1, 2, 3…) chỉ có nghĩa trên máy bạn."
+      },
+      "fields": {
+        "provider": { "type": "string", "enum": "provider", "required": true },
+        "slot": { "type": "integer", "min": 1, "max": 99, "required": true },
+        "plan": { "type": "string", "enum": "plan", "nullable": true },
+        "inUse": { "type": "boolean", "required": true },
+        "fiveHour": { "type": "integer", "min": 0, "max": 100, "step": 5, "nullable": true },
+        "week": { "type": "integer", "min": 0, "max": 100, "step": 5, "nullable": true },
+        "weekModel": { "type": "integer", "min": 0, "max": 100, "step": 5, "nullable": true },
+        "month": { "type": "integer", "min": 0, "max": 100, "step": 5, "nullable": true }
+      }
+    },
+    "quota.window.reset": {
+      "when": {
+        "en": "A limit resets: the most of it that was used before the reset, and whether the app watched the whole period.",
+        "vi": "Một giới hạn reset: đã dùng nhiều nhất bao nhiêu trước khi reset, và app có theo dõi trọn chu kỳ không."
+      },
+      "fields": {
+        "provider": { "type": "string", "enum": "provider", "required": true },
+        "slot": { "type": "integer", "min": 1, "max": 99, "required": true },
+        "plan": { "type": "string", "enum": "plan", "nullable": true },
+        "window": { "type": "string", "enum": "window", "required": true },
+        "model": { "type": "string", "format": "slug", "nullable": true },
+        "peak": { "type": "integer", "min": 0, "max": 100, "step": 5, "required": true },
+        "observed": { "type": "boolean", "required": true }
+      }
+    },
+    "quota.limit.hit": {
+      "when": {
+        "en": "A limit reaches 100%: how far into its period, to the nearest 10%.",
+        "vi": "Một giới hạn chạm 100%: sau bao nhiêu phần của chu kỳ, làm tròn 10%."
+      },
+      "fields": {
+        "provider": { "type": "string", "enum": "provider", "required": true },
+        "slot": { "type": "integer", "min": 1, "max": 99, "required": true },
+        "plan": { "type": "string", "enum": "plan", "nullable": true },
+        "window": { "type": "string", "enum": "window", "required": true },
+        "model": { "type": "string", "format": "slug", "nullable": true },
+        "elapsedShare": { "type": "integer", "min": 0, "max": 100, "step": 10, "nullable": true },
+        "inUse": { "type": "boolean", "required": true }
+      }
+    },
+    "quota.read.failed": {
+      "when": {
+        "en": "Usage could not be read: the tool and the kind of failure, at most once every 6 hours each.",
+        "vi": "Không đọc được usage: công cụ và loại lỗi, mỗi loại tối đa 6 giờ một lần."
+      },
+      "fields": {
+        "provider": { "type": "string", "enum": "provider", "required": true },
+        "kind": { "type": "string", "enum": ["expired", "unauthorized", "rateLimited", "offline", "other"], "required": true }
+      }
+    },
+    "feature.used": {
+      "when": { "en": "A feature is used, once per feature each time the app runs.", "vi": "Một tính năng được dùng, mỗi tính năng một lần mỗi lần app chạy." },
+      "fields": {
+        "feature": { "type": "string", "enum": "feature", "required": true }
+      }
+    }
+  },
+  "banned": ["email", "name", "account", "accountId", "user", "userId", "label", "org", "organization", "token", "accessToken", "refreshToken", "apiKey", "authorization", "path", "file", "dir", "url", "message", "error", "errorMessage", "stack", "text", "content", "prompt", "hostname", "device", "deviceId", "machineId", "ip", "timezone", "tz"],
+  "examples": [
+    {"id":"0b9d8c3e-5a7f-4c21-8e43-1d2f3a4b5c6d","event":"install.created","ts":"2026-11-28T03:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi"},
+    {"id":"1c0e9d4f-6b8a-4d32-9f54-2e3a4b5c6d7e","event":"app.started","ts":"2026-11-28T03:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi","accountsClaude":"3","accountsCodex":"1","accountsCursor":"0","accountsAntigravity":"0","autoSwitch":true,"autoSwitchAt":90,"useFirst":"resetsSoonest","warmUp":"2","notifyRunOut":true,"notifyNear":true,"autostart":true},
+    {"id":"2d1f0e5a-7c9b-4e43-a065-3f4b5c6d7e8f","event":"app.heartbeat","ts":"2026-11-29T03:00:00Z","app":"0.7.0","channel":"release","os":"macos","osMajor":"15","arch":"arm64","lang":"en","accountsClaude":"2","accountsCodex":"2","accountsCursor":"1","accountsAntigravity":"0","autoSwitch":false,"autoSwitchAt":90,"useFirst":"mostLeft","warmUp":"0","notifyRunOut":true,"notifyNear":false,"autostart":false},
+    {"id":"3e2a1f6b-8d0c-4f54-b176-4a5c6d7e8f90","event":"app.updated","ts":"2026-11-28T03:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"10","arch":"x64","lang":"vi","from":"0.6.2","to":"0.7.0"},
+    {"id":"4f3b2a7c-9e1d-4a65-8287-5b6d7e8f9a01","event":"account.added","ts":"2026-11-28T03:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi","provider":"claude-code","via":"signIn","plan":"max-20x","outcome":"done"},
+    {"id":"5a4c3b8d-0f2e-4b76-9398-6c7e8f9a0b12","event":"account.removed","ts":"2026-11-28T03:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi","provider":"codex"},
+    {"id":"6b5d4c9e-1a3f-4c87-a4a9-7d8f9a0b1c23","event":"account.switched","ts":"2026-11-28T04:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi","provider":"claude-code","by":"auto","reason":"limit","window":"5h","atPercent":90,"outcome":"done"},
+    {"id":"7d0e9c1e-3f4b-4a51-9a51-3b8e5c2f0a11","event":"login.renewed","ts":"2026-11-28T04:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi","provider":"claude-code","outcome":"done"},
+    {"id":"8e7f6d0a-2b4c-4d98-b5ba-8e9a0b1c2d34","event":"warmup.ran","ts":"2026-11-28T07:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi","provider":"claude-code","outcome":"done"},
+    {"id":"9f8a7e1b-3c5d-4ea9-86cb-9fab1c2d3e45","event":"quota.snapshot","ts":"2026-11-28T06:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi","provider":"claude-code","slot":2,"plan":"max-5x","inUse":true,"fiveHour":45,"week":60,"weekModel":15,"month":null},
+    {"id":"a09b8f2c-4d6e-4fba-97dc-a0bc2d3e4f56","event":"quota.window.reset","ts":"2026-11-28T08:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi","provider":"claude-code","slot":2,"plan":"max-5x","window":"5h","model":null,"peak":100,"observed":true},
+    {"id":"b1ac9a3d-5e7f-4acb-a8ed-b1cd3e4f5a67","event":"quota.limit.hit","ts":"2026-11-28T06:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi","provider":"claude-code","slot":2,"plan":"max-5x","window":"week-model","model":"opus","elapsedShare":70,"inUse":true},
+    {"id":"c2bdab4e-6f8a-4bdc-b9fe-c2de4f5a6b78","event":"quota.read.failed","ts":"2026-11-28T05:00:00Z","app":"0.7.0","channel":"release","os":"linux","osMajor":null,"arch":"x64","lang":"en","provider":"codex","kind":"rateLimited"},
+    {"id":"d3cebc5f-7a9b-4ced-8a0f-d3ef5a6b7c89","event":"feature.used","ts":"2026-11-28T05:00:00Z","app":"0.7.0","channel":"release","os":"windows","osMajor":"11","arch":"x64","lang":"vi","feature":"usage.open"}
+  ]
+}

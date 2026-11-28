@@ -16,6 +16,7 @@ mod renew;
 mod settings;
 mod signin;
 mod spend;
+mod telemetry;
 mod toast;
 mod tray;
 mod tray_look;
@@ -103,6 +104,11 @@ fn main() {
             updates::install_update,
             updates::open_releases,
             links::open_link,
+            telemetry::get_telemetry,
+            telemetry::set_telemetry,
+            telemetry::telemetry_pending,
+            telemetry::forget_telemetry,
+            telemetry::telemetry_feature,
         ])
         .setup(move |tauri_app| {
             #[cfg(target_os = "macos")]
@@ -117,6 +123,7 @@ fn main() {
             app::start_background(&handle);
             usage_logs::refresh_prices(&handle);
             updates::start(&handle);
+            telemetry::start(&handle);
             if !hidden {
                 app::show_window(&handle);
             }

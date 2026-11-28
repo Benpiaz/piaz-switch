@@ -18,6 +18,7 @@ pub mod state;
 pub mod statusline;
 #[cfg(windows)]
 pub mod store;
+pub mod telemetry;
 pub mod testing;
 pub mod usage;
 pub mod usage_cache;

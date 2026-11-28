@@ -16,10 +16,17 @@ Never include real tokens or credential files in a report.
 
 - Parked logins are encrypted with AES-256-GCM in `~/.pitstop/vault/`; the key is
   kept in Windows Credential Manager or the macOS Keychain.
-- A login is only ever sent to the service that issued it (Anthropic or OpenAI),
-  to read that account's usage. There is no Piaz Switch server and no telemetry.
-- The only other request is a daily download of LiteLLM's public price table from
-  GitHub; nothing is sent with it.
+- A login is only ever sent to the service that issued it (Anthropic, OpenAI or
+  Cursor), to read that account's usage. No Piaz Switch server ever receives a login.
+- The other requests are a daily download of LiteLLM's public price table, and,
+  with Updates on, a look at the latest release on GitHub; nothing is sent with them.
+- Anonymous usage statistics go to `https://openvibecode.dev/api/telemetry` only
+  after the person says yes in the app. They are built from the closed list in
+  [`telemetry/schema.json`](telemetry/schema.json), carry a hashed random ID, and
+  never include a login, a token, an email or an account's name. The code that makes
+  them is checked by a test never to reach the vault, a keychain or a login
+  (`crates/pitstop-core/src/telemetry/audit.rs`). See
+  [telemetry/README.md](telemetry/README.md).
 
 ## Supported versions
 

@@ -47,11 +47,14 @@ people who use more than one **Claude Code**, **Codex**, **Cursor** or
   account's 5-hour and weekly use.
 - **See what you used and what it would cost** at API prices, from the logs on your
   own computer.
-- **Private by design**: no server, no telemetry, no account of ours. Parked logins
+- **Private by design**: no account of ours, and no server holds your logins. Parked logins
   are AES-256-GCM encrypted on disk (`~/.pitstop/vault/`; the folder keeps the project's first name so
   existing logins keep working), with the key in the OS
   keystore (Windows Credential Manager / macOS Keychain). Each login only ever goes
-  to the service that issued it.
+  to the service that issued it. Anonymous usage statistics (account counts, how full
+  limits get, switches; never an email, an account name or a login) are sent only if
+  you say yes when the app asks; see [what is sent](https://openvibecode.dev/en/privacy/)
+  and [`telemetry/`](telemetry/README.md).
 
 English and Vietnamese interface; light and dark themes.
 
@@ -447,9 +450,12 @@ còn bao nhiêu hạn mức (5 giờ, tuần, tháng, theo model).
   dùng 5 giờ/tuần của mọi tài khoản dưới mỗi phiên Claude Code, và để máy tự gia hạn
   đăng nhập đã cất mỗi ngày khi Piaz Switch đang đóng.
 - **Tự cập nhật**: app báo khi có bản mới, bạn bấm là cài.
-- **Riêng tư**: không có máy chủ, không thu thập dữ liệu. Thông tin đăng nhập được mã
-  hóa AES-256-GCM ngay trên máy bạn, khóa nằm trong kho khóa của hệ điều hành; mỗi
-  login chỉ được gửi tới chính dịch vụ đã cấp nó.
+- **Riêng tư**: không cần tài khoản của chúng tôi, không có máy chủ nào giữ login của
+  bạn. Thông tin đăng nhập được mã hóa AES-256-GCM ngay trên máy bạn, khóa nằm trong kho
+  khóa của hệ điều hành; mỗi login chỉ được gửi tới chính dịch vụ đã cấp nó. Số liệu sử
+  dụng ẩn danh (số tài khoản, giới hạn đã dùng bao nhiêu, các lần đổi tài khoản; không
+  bao giờ có email, tên tài khoản hay login) chỉ được gửi khi bạn đồng ý lúc app hỏi;
+  xem [gửi những gì](https://openvibecode.dev/quyen-rieng-tu/).
 
 Xem [Có gì mới](CHANGELOG.md) (tiếng Anh) ở từng phiên bản.
 

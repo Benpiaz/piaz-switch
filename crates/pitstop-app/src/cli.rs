@@ -225,6 +225,9 @@ pub async fn set_status_line(on: bool) -> Result<CommandLine, UiError> {
             claude_settings::remove(&host)
         };
         changed.map_err(|e| UiError::from(&e))?;
+        if on {
+            crate::telemetry::feature("statusLine.add");
+        }
         command_line()
     })
     .await
@@ -241,6 +244,9 @@ pub async fn set_keep_fresh(on: bool) -> Result<CommandLine, UiError> {
             schedule::uninstall(&home)
         };
         changed.map_err(|e| UiError::from(&e))?;
+        if on {
+            crate::telemetry::feature("keepFresh.on");
+        }
         command_line()
     })
     .await

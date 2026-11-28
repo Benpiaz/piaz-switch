@@ -246,6 +246,10 @@ pub async fn install_update(app: AppHandle) -> Result<(), UiError> {
             "This copy isn't installed; download the new version instead.",
         ));
     }
+    // Counted before the install restarts the app; it is sent from the queue.
+    tauri::async_runtime::spawn_blocking(|| crate::telemetry::feature("update.install"))
+        .await
+        .ok();
     let update = {
         let mut inner = inner(&app);
         if inner.installing {

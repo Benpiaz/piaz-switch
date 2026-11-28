@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+- Anonymous usage statistics, **off until you say yes**. The app asks once, in the
+  Accounts pane. With a yes it sends counts only: how many accounts each tool has
+  (as a range), how full each limit gets (to the nearest 5%) and when it resets or
+  runs out, switches and their reasons, renewals, warm-ups and failed reads. Never
+  an email, an account's name, a login or what you work on; accounts are numbers
+  that only mean something on your computer, times are the hour. Settings → Usage
+  Statistics turns it off, shows the events waiting to be sent exactly as they
+  will go, and deletes everything sent from your computer. `PIAZ_SWITCH_TELEMETRY=0`,
+  `DO_NOT_TRACK=1` or a machine policy file turn it off for good. Every event is
+  listed at <https://openvibecode.dev/en/privacy/>.
+
 ### Changed
 - New license, the [Piaz Switch License](LICENSE). Piaz Switch stays free to
   download and use, at work too, and the source stays public to read, build and
