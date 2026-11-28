@@ -51,10 +51,10 @@ people who use more than one **Claude Code**, **Codex**, **Cursor** or
   are AES-256-GCM encrypted on disk (`~/.pitstop/vault/`; the folder keeps the project's first name so
   existing logins keep working), with the key in the OS
   keystore (Windows Credential Manager / macOS Keychain). Each login only ever goes
-  to the service that issued it. Anonymous usage statistics (account counts, how full
-  limits get, switches; never an email, an account name or a login) are sent only if
-  you say yes when the app asks; see [what is sent](https://openvibecode.dev/en/privacy/)
-  and [`telemetry/`](telemetry/README.md).
+  to the service that issued it. The app sends anonymous usage statistics (account
+  counts, how full limits get, switches; never an email, an account name or a login),
+  and one switch turns them off: Settings → Usage Statistics. See
+  [what is sent](https://openvibecode.dev/en/privacy/) and [`telemetry/`](telemetry/README.md).
 
 English and Vietnamese interface; light and dark themes.
 
@@ -454,8 +454,8 @@ còn bao nhiêu hạn mức (5 giờ, tuần, tháng, theo model).
   bạn. Thông tin đăng nhập được mã hóa AES-256-GCM ngay trên máy bạn, khóa nằm trong kho
   khóa của hệ điều hành; mỗi login chỉ được gửi tới chính dịch vụ đã cấp nó. Số liệu sử
   dụng ẩn danh (số tài khoản, giới hạn đã dùng bao nhiêu, các lần đổi tài khoản; không
-  bao giờ có email, tên tài khoản hay login) chỉ được gửi khi bạn đồng ý lúc app hỏi;
-  xem [gửi những gì](https://openvibecode.dev/quyen-rieng-tu/).
+  bao giờ có email, tên tài khoản hay login) được gửi, và tắt bằng một công tắc trong
+  Cài đặt → Số liệu sử dụng; xem [gửi những gì](https://openvibecode.dev/quyen-rieng-tu/).
 
 Xem [Có gì mới](CHANGELOG.md) (tiếng Anh) ở từng phiên bản.
 

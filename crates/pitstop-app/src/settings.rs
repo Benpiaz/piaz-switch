@@ -39,8 +39,8 @@ pub struct Settings {
     pub check_updates: bool,
     /// The welcome sheet was seen, or there were accounts before it.
     pub welcomed: bool,
-    /// The answer to sending anonymous usage statistics: none until asked,
-    /// and nothing is sent without a yes.
+    /// Anonymous usage statistics: unset is on, `false` is turned off in
+    /// Settings.
     pub telemetry: Option<bool>,
 }
 
@@ -93,6 +93,24 @@ pub fn load(host: &dyn Host) -> Settings {
         .unwrap_or_default()
 }
 
+/// The statistics setting alone, read so that a file that can't be read
+/// or parsed turns them off rather than falling back to the default (on).
+/// A missing file is a new install: the default.
+pub fn telemetry(host: &dyn Host) -> Option<bool> {
+    match host.read(&path(host)) {
+        Ok(None) => None,
+        Ok(Some(bytes)) => match serde_json::from_slice::<serde_json::Value>(&bytes) {
+            Ok(value) => match &value["telemetry"] {
+                serde_json::Value::Null => None,
+                serde_json::Value::Bool(on) => Some(*on),
+                _ => Some(false),
+            },
+            Err(_) => Some(false),
+        },
+        Err(_) => Some(false),
+    }
+}
+
 pub fn save(host: &dyn Host, settings: &Settings) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(settings).unwrap_or_default();
     host.write_atomic(&path(host), &bytes)
@@ -118,7 +136,10 @@ mod tests {
         assert_eq!(settings.warm_to, "23:00");
         assert!(settings.check_updates);
         assert!(!settings.welcomed);
-        assert_eq!(settings.telemetry, None, "nobody is opted in by an update");
+        assert_eq!(
+            settings.telemetry, None,
+            "unset: statistics on until turned off"
+        );
     }
 
     #[test]
@@ -136,6 +157,33 @@ mod tests {
         };
         let json = serde_json::to_vec(&settings).unwrap();
         assert_eq!(serde_json::from_slice::<Settings>(&json).unwrap(), settings);
+    }
+
+    #[test]
+    fn a_broken_settings_file_turns_statistics_off_and_a_missing_one_is_the_default() {
+        let host = pitstop_core::testing::FakeHost::new();
+        assert_eq!(telemetry(&host), None, "a new install: the default");
+        host.put_file(path(&host), br#"{"telemetry":false}"#.to_vec());
+        assert_eq!(telemetry(&host), Some(false));
+        host.put_file(path(&host), br#"{"language":"vi"}"#.to_vec());
+        assert_eq!(telemetry(&host), None);
+        host.put_file(path(&host), b"{not json".to_vec());
+        assert_eq!(telemetry(&host), Some(false));
+        host.put_file(path(&host), br#"{"telemetry":"yes"}"#.to_vec());
+        assert_eq!(
+            telemetry(&host),
+            Some(false),
+            "a value that isn't true or false is off"
+        );
+        host.put_file(
+            path(&host),
+            br#"{"useFirst":"somethingNew","telemetry":false}"#.to_vec(),
+        );
+        assert_eq!(
+            telemetry(&host),
+            Some(false),
+            "a field this version can't read doesn't matter"
+        );
     }
 
     #[test]

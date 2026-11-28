@@ -1,4 +1,4 @@
-//! Anonymous usage statistics in the app: off until the person says yes,
+//! Anonymous usage statistics in the app: on unless turned off in Settings,
 //! made from what the app already does (the activity log, the usage reads),
 //! kept in a queue Settings can show, and sent in the background. The rules
 //! and the events are in pitstop-core's `telemetry` and
@@ -46,12 +46,18 @@ fn url() -> String {
         .unwrap_or_else(|| stats::URL.to_owned())
 }
 
-/// Where statistics stand: the person's answer, and whatever turns them off
-/// over it.
+/// Where statistics stand: the switch in Settings, and whatever turns them
+/// off over it.
 pub fn standing(host: &dyn Host) -> Standing {
     let policy_bytes = std::fs::read(policy::policy_path(&env)).ok();
+    // Off if either says so: the setting, or the mark kept beside it.
+    let choice = if store::turned_off(host) {
+        Choice::Off
+    } else {
+        Choice::from_setting(settings::telemetry(host))
+    };
     Standing {
-        choice: Choice::from_setting(settings::load(host).telemetry),
+        choice,
         lock: policy::lock(
             &env,
             policy_bytes.as_deref(),
@@ -115,8 +121,8 @@ fn envelope(host: &dyn Host) -> Envelope {
     Envelope::here(VERSION, cfg!(debug_assertions), lang, os_major())
 }
 
-/// Queue events, if statistics are on, asked under the lock so a no that
-/// came a moment before wins. An event the contract refuses is left out;
+/// Queue events, if statistics are on, asked under the lock so a switch
+/// turned off a moment before wins. An event the contract refuses is left out;
 /// nothing here ever stops what the app was doing.
 fn record_all(host: &dyn Host, events: Vec<(&'static str, Map<String, Value>)>) {
     if events.is_empty() {
@@ -247,7 +253,7 @@ pub fn after_read(app: &AppHandle) {
     let now = app::now();
     let (seen, failed) = seen_of(&snapshot);
     let _guard = LOCK.lock();
-    // Asked again under the lock: a no just now leaves nothing behind.
+    // Asked again under the lock: turned off just now leaves nothing behind.
     if !standing(&host).sending() {
         return;
     }
@@ -380,10 +386,12 @@ fn flush(host: &dyn Host) {
         let Some(batch) = batch else {
             return;
         };
-        // Asked once more right before it goes: a no in the meantime keeps it here.
+        // Asked once more right before it goes: turned off meanwhile keeps it here.
         if !standing(host).sending() {
             return;
         }
+        // From here the server may store it even if its answer is lost.
+        store::mark_sent(host);
         let delivery = http.post(&events_url, &batch.body);
         {
             let _guard = LOCK.lock();
@@ -454,9 +462,9 @@ pub struct TelemetryView {
     pub pending: usize,
     pub last_sent_at: Option<i64>,
     pub last_error: Option<String>,
-    /// There is an ID, so something may have been sent: its data can be
-    /// deleted on the server, statistics on or off.
-    pub has_id: bool,
+    /// The server took something from this computer's ID, so there is
+    /// something to delete there, statistics on or off.
+    pub sent: bool,
 }
 
 fn view(host: &dyn Host) -> TelemetryView {
@@ -468,7 +476,7 @@ fn view(host: &dyn Host) -> TelemetryView {
         pending: store::load_queue(host).len(),
         last_sent_at: state.last_sent_at,
         last_error: state.last_error,
-        has_id: store::install_id(host).is_some(),
+        sent: store::ever_sent(host),
     }
 }
 
@@ -483,9 +491,9 @@ pub async fn get_telemetry() -> TelemetryView {
     blocking(|| view(&app::host())).await
 }
 
-/// The person's answer. Yes makes the ID (once) and says the app started;
-/// no drops everything waiting and keeps nothing but the ID, so saying yes
-/// again is not a new install.
+/// The switch in Settings. On says the app started (the first event makes
+/// the ID if there is none); off drops everything waiting and keeps nothing
+/// but the ID, so turning it on again is not a new install.
 #[tauri::command]
 pub async fn set_telemetry(app: AppHandle, on: bool) -> Result<TelemetryView, UiError> {
     blocking(move || {
@@ -498,23 +506,20 @@ pub async fn set_telemetry(app: AppHandle, on: bool) -> Result<TelemetryView, Ui
         }
         {
             let _guard = LOCK.lock();
+            // Off: the mark first, so it holds even if app.json can't be written.
+            if !on {
+                store::set_turned_off(&host, true).map_err(|e| UiError::from(&e))?;
+                stats::turn_off(&host);
+            }
             let mut saved = settings::load(&host);
             saved.telemetry = Some(on);
             settings::save(&host, &saved).map_err(|e| UiError::from(&e))?;
-            if !on {
-                stats::turn_off(&host);
+            if on {
+                store::set_turned_off(&host, false).map_err(|e| UiError::from(&e))?;
             }
         }
         if on {
-            let made = {
-                let _guard = LOCK.lock();
-                store::ensure_install_id(&host)
-                    .map_err(|e| UiError::from(&e))?
-                    .1
-            };
-            if made {
-                record(&host, "install.created", Map::new());
-            }
+            // The first event makes the ID again if it was deleted.
             announce(&app, false);
         }
         Ok(view(&host))
@@ -548,7 +553,7 @@ pub async fn telemetry_pending() -> Waiting {
 }
 
 /// Ask the server to delete everything it holds from this install, then
-/// start over with a new ID (or none, with statistics off).
+/// start over: the next event, if statistics are on, makes a new ID.
 #[tauri::command]
 pub async fn forget_telemetry() -> Result<TelemetryView, UiError> {
     blocking(|| {
@@ -566,17 +571,6 @@ pub async fn forget_telemetry() -> Result<TelemetryView, UiError> {
         {
             let _guard = LOCK.lock();
             store::clear(&host, false);
-        }
-        if standing(&host).sending() {
-            let made = {
-                let _guard = LOCK.lock();
-                store::ensure_install_id(&host)
-                    .map(|(_, made)| made)
-                    .unwrap_or(false)
-            };
-            if made {
-                record(&host, "install.created", Map::new());
-            }
         }
         Ok(view(&host))
     })

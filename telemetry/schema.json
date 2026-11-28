@@ -45,8 +45,8 @@
   "events": {
     "install.created": {
       "when": {
-        "en": "Once, when you agree to send statistics and the app makes its random ID.",
-        "vi": "Một lần, khi bạn đồng ý gửi số liệu và app tạo ID ngẫu nhiên."
+        "en": "Once, when the app makes its random ID, with its first event.",
+        "vi": "Một lần, khi app tạo ID ngẫu nhiên, cùng sự kiện đầu tiên."
       },
       "fields": {}
     },

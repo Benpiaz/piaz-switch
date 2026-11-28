@@ -35,7 +35,7 @@
   <li>Đặt login đã cất của tài khoản bạn chọn vào đúng chỗ Claude Code đọc: <code>~/.claude/.credentials.json</code> trên Windows hoặc mục Keychain <code>Claude Code-credentials</code> trên macOS, cùng với <code>oauthAccount</code> trong <code>~/.claude.json</code> ở cả hai.</li>
 </ol>
 <p>Mỗi lần ghi đều nguyên tử (atomic), đổi lỗi thì login cũ được khôi phục. Thay đổi có hiệu lực ngay: các phiên Claude Code đang mở tự dùng tài khoản mới, không cần khởi động lại hay đăng nhập lại.</p>
-<p>Login đã cất không bao giờ rời khỏi máy bạn. Chúng được mã hoá AES-256-GCM trong <code>~/.pitstop/vault/</code>, khoá nằm trong Windows Credential Manager hoặc macOS Keychain. Không có server nào của Piaz Switch giữ chúng, và mỗi login chỉ được gửi tới đúng dịch vụ đã cấp nó. Số liệu sử dụng ẩn danh mà app có thể gửi, chỉ khi bạn đồng ý, không bao giờ có email hay login (<a href="/quyen-rieng-tu/">gửi những gì</a>).</p>
+<p>Login đã cất không bao giờ rời khỏi máy bạn. Chúng được mã hoá AES-256-GCM trong <code>~/.pitstop/vault/</code>, khoá nằm trong Windows Credential Manager hoặc macOS Keychain. Không có server nào của Piaz Switch giữ chúng, và mỗi login chỉ được gửi tới đúng dịch vụ đã cấp nó. Số liệu sử dụng ẩn danh mà app gửi, tắt được trong Cài đặt, không bao giờ có email hay login (<a href="/quyen-rieng-tu/">gửi những gì</a>).</p>
 
 <h2>Cách thêm tài khoản Claude Code thứ hai</h2>
 <ol>

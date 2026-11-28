@@ -562,9 +562,6 @@ function renderAccounts(moves) {
   for (const tool of snap.tools) {
     if (tool.live.state === "unmanaged") callouts.push(tool.live.recorded ? misrecordedTip(tool) : nameTip(tool));
   }
-  // Asked once there are accounts, so a newcomer sees how to add one first.
-  const ask = snap.tools.some((tool) => tool.accounts.length) ? telemetryAsk() : null;
-  if (ask) callouts.push(ask);
   const keys = new Set(callouts.map((el) => el.dataset.callout));
   for (const el of callouts) {
     if (!shownCallouts.has(el.dataset.callout)) el.classList.add("enter");
@@ -2420,23 +2417,6 @@ async function toggleWaiting() {
   render();
 }
 
-/** The question, once, in the accounts pane: nothing is sent without a yes. */
-function telemetryAsk() {
-  if (!telemetry || telemetry.choice !== "ask" || telemetry.lock) return null;
-  return noticeRow({
-    key: "telemetry-ask",
-    kind: "tip",
-    icon: "pulse",
-    title: t("telemetryAskTitle"),
-    lines: [t("telemetryAskDetail")],
-    actions: [
-      { title: t("telemetryAskYes"), kind: "primary", run: () => setTelemetry(true) },
-      { title: t("telemetryAskNo"), run: () => setTelemetry(false) },
-      { title: t("learnMore"), run: openPrivacy },
-    ],
-  });
-}
-
 function telemetryGroup() {
   if (!telemetryBusy && Date.now() - telemetryAt > 30000) loadTelemetry();
   const v = telemetry;
@@ -2491,7 +2471,7 @@ function telemetryGroup() {
           keyed(h("button", { class: "button compact", onclick: openPrivacy }, icon("external"), t("privacyPage")), "telemetry-privacy"),
         ),
       ),
-      v.hasId
+      v.sent
         ? h(
             "div",
             { class: "setting-row" },
@@ -2881,7 +2861,6 @@ async function start() {
   if (!snap || fetched.revision >= snap.revision) snap = fetched;
   clearTimeout(early);
   render();
-  loadTelemetry();
   // A Jump List task may have asked for a dialog before this page listened;
   // then a newcomer is welcomed, unless a dialog is up.
   invoke("take_pending_dialog")

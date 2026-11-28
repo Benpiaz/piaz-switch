@@ -1,12 +1,12 @@
-//! Whether statistics may be sent. Nothing is sent until the person says
-//! yes in the app, and three things can turn it off over that answer, never
-//! on: the build, the environment, and a policy file for the whole machine.
+//! Whether statistics may be sent. They are on unless the person turns them
+//! off in Settings, and three things turn them off over that, never on: the
+//! build, the environment, and a policy file for the whole machine.
 
 use std::path::PathBuf;
 
 use serde::Serialize;
 
-/// What turned statistics off over the person's answer.
+/// What turned statistics off over the switch in Settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Lock {
@@ -19,22 +19,20 @@ pub enum Lock {
     Policy,
 }
 
-/// The person's answer, as Settings keeps it.
+/// The switch in Settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Choice {
-    /// Not asked yet: nothing is sent.
-    Ask,
     On,
     Off,
 }
 
 impl Choice {
+    /// Unset is on: statistics are sent unless turned off.
     pub fn from_setting(setting: Option<bool>) -> Self {
         match setting {
-            None => Choice::Ask,
-            Some(true) => Choice::On,
             Some(false) => Choice::Off,
+            None | Some(true) => Choice::On,
         }
     }
 }
@@ -222,17 +220,12 @@ mod tests {
     }
 
     #[test]
-    fn only_a_yes_with_nothing_over_it_sends() {
+    fn on_unless_turned_off_with_nothing_over_it() {
         let yes = Standing {
             choice: Choice::On,
             lock: None,
         };
         assert!(yes.sending());
-        assert!(!Standing {
-            choice: Choice::Ask,
-            lock: None
-        }
-        .sending());
         assert!(!Standing {
             choice: Choice::Off,
             lock: None
@@ -243,6 +236,8 @@ mod tests {
             lock: Some(Lock::Policy)
         }
         .sending());
-        assert_eq!(Choice::from_setting(None), Choice::Ask);
+        assert_eq!(Choice::from_setting(None), Choice::On, "unset is on");
+        assert_eq!(Choice::from_setting(Some(false)), Choice::Off);
+        assert_eq!(Choice::from_setting(Some(true)), Choice::On);
     }
 }

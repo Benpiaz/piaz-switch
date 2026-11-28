@@ -1,4 +1,4 @@
-<p>Piaz Switch is an app on your computer, not a service: there is no account with us and no server that holds your logins. This page says what stays on your computer, what the app sends and where, and the anonymous usage statistics it sends only if you say yes.</p>
+<p>Piaz Switch is an app on your computer, not a service: there is no account with us and no server that holds your logins. This page says what stays on your computer, what the app sends and where, including its anonymous usage statistics and how to turn them off.</p>
 
 <h2>Your logins stay on your computer</h2>
 <p>Parked logins are encrypted with AES-256-GCM in <code>~/.pitstop/vault/</code>, with the key in Windows Credential Manager or the macOS Keychain. Each login only ever goes to the service that issued it:</p>
@@ -9,11 +9,11 @@
 </ul>
 <p>The tools' session logs, which the Usage pane reads for tokens and estimated cost, are only read on your computer.</p>
 
-<h2>Anonymous usage statistics, only if you agree</h2>
-<p>The app asks once, in the Accounts pane, whether it may send anonymous usage statistics. Until you say yes it sends none. They help Ben see how Piaz Switch is used: how many accounts people keep for each tool, how full their limits get before they reset, when automatic switching kicks in, and which reads fail, so the defaults and the app get better.</p>
+<h2>Anonymous usage statistics</h2>
+<p>The app sends anonymous usage statistics unless you turn them off in Settings → Usage Statistics (see below). Nothing is sent in the first 10 minutes after the app first runs, so you can turn them off before anything leaves your computer. They help Ben see how Piaz Switch is used: how many accounts people keep for each tool, how full their limits get before they reset, when automatic switching kicks in, and which reads fail, so the defaults and the app get better.</p>
 <p>What they never include: an email address, an account's name or label, an organization, a login or token, a file path, the contents of a session, the name of your computer, or your time zone. Specifically:</p>
 <ul>
-  <li><strong>A random ID, hashed.</strong> When you say yes the app makes a random ID on your computer, not derived from the machine or an account. Events carry only a salted SHA-256 hash of it.</li>
+  <li><strong>A random ID, hashed.</strong> The app makes a random ID on your computer, not derived from the machine or an account. Events carry only a salted SHA-256 hash of it.</li>
   <li><strong>Accounts are numbers.</strong> An account is sent as a slot (1, 2, 3…) that only means something on your computer.</li>
   <li><strong>Rounded on purpose.</strong> Times are the hour, never the minute; usage is to the nearest 5%; account counts are ranges (2, 3, 4–5…).</li>
   <li><strong>A closed list.</strong> The app can only send the events and fields in the table below, each with a fixed set of values. The list is <a href="https://github.com/Benpiaz/piaz-switch/blob/main/telemetry/schema.json" target="_blank" rel="noopener">telemetry/schema.json</a> in the source: the app drops anything not on it and the server refuses it.</li>

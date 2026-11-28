@@ -1427,5 +1427,9 @@ describe("privacy page", () => {
       assert.ok(!claims.test(textOf(bodyOf(html))), `${path}: ${textOf(bodyOf(html)).match(claims)}`);
     }
     assert.ok(!/no telemetry/i.test(read("llms.txt")));
+    // Statistics are on by default: nothing may say they wait for a yes.
+    const consent = /only if you agree|when you agree|you say yes|opt-in|chỉ khi bạn đồng ý|khi bạn đồng ý/i;
+    for (const { path } of everyPage()) assert.ok(!consent.test(pageHtml(path)), `${path}: ${pageHtml(path).match(consent)}`);
+    assert.ok(!consent.test(read("llms.txt")));
   });
 });

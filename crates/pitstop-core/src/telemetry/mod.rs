@@ -1,5 +1,6 @@
-//! Anonymous usage statistics: off until the person says yes in the app,
-//! never tied to an account, and only what `telemetry/schema.json` lists.
+//! Anonymous usage statistics: on unless turned off in Settings (or by the
+//! environment, a machine policy or the build), never tied to an account,
+//! and only what `telemetry/schema.json` lists.
 //!
 //! The app makes events ([`make`]), keeps them in a queue on this computer
 //! ([`enqueue`]) that Settings can show, and sends them in batches
@@ -29,6 +30,8 @@ pub const ENV_URL: &str = "PIAZ_SWITCH_TELEMETRY_URL";
 
 /// The most events in one batch.
 pub const BATCH_MAX: usize = 100;
+/// How long after its ID is made an install first sends.
+pub const FIRST_SEND_DELAY: i64 = 10 * 60;
 
 /// The fields every event has, filled by the app; nobody making an event
 /// sets them.
@@ -120,8 +123,9 @@ pub fn make(
 }
 
 /// Queue events, only while statistics are on. The caller holds its lock
-/// and reads `standing` under it, so a no that came just before is seen.
-/// Returns how many were queued.
+/// and reads `standing` under it, so a switch turned off just before is
+/// seen. The first time, the ID is made and `install.created` goes first;
+/// nothing is sent for [`FIRST_SEND_DELAY`]. Returns how many were queued.
 pub fn record(
     host: &dyn Host,
     standing: &policy::Standing,
@@ -132,21 +136,56 @@ pub fn record(
     if !standing.sending() {
         return 0;
     }
-    let made: Vec<Value> = events
-        .iter()
-        .filter_map(|(name, props)| make(envelope, name, props, now).ok())
-        .collect();
+    let Ok((_, new_id)) = store::ensure_install_id(host) else {
+        return 0;
+    };
+    let mut made = Vec::new();
+    if new_id {
+        // A new ID starts clean: anything left waiting belonged to another,
+        // and it has sent nothing yet.
+        let _ = store::save_queue(host, &[]);
+        store::forget_sent(host);
+        let mut state = store::load_state(host);
+        state.first_send_at = Some(now + FIRST_SEND_DELAY);
+        if store::save_state(host, &state).is_err() {
+            store::forget_id(host);
+            return 0;
+        }
+        made.extend(make(envelope, "install.created", &Map::new(), now).ok());
+    }
+    made.extend(
+        events
+            .iter()
+            .filter_map(|(name, props)| make(envelope, name, props, now).ok()),
+    );
     let count = made.len();
     match enqueue(host, made, now) {
         Ok(()) => count,
-        Err(_) => 0,
+        Err(_) => {
+            // Its install.created must not be lost: the next record makes the ID again.
+            if new_id {
+                store::forget_id(host);
+            }
+            0
+        }
     }
 }
 
 /// Statistics turned off: nothing waits to be sent and the tracker
-/// forgets; the ID stays, so saying yes again is not a new install.
+/// forgets; the ID stays, so turning them on again is not a new install,
+/// and so does the first wait, which turning on again doesn't cut short.
 pub fn turn_off(host: &dyn Host) {
+    let first_send_at = store::load_state(host).first_send_at;
     store::clear(host, true);
+    if first_send_at.is_some() {
+        let _ = store::save_state(
+            host,
+            &store::State {
+                first_send_at,
+                ..store::State::default()
+            },
+        );
+    }
 }
 
 /// Add events to the queue.
@@ -167,11 +206,12 @@ pub struct Batch {
     pub ids: Vec<String>,
 }
 
-/// The oldest waiting events as a batch, unless nothing waits, the last
-/// failure's wait is not over, or there is no ID.
+/// The oldest waiting events as a batch, unless nothing waits, the first
+/// wait after the ID was made or the last failure's wait is not over, or
+/// there is no ID.
 pub fn take_batch(host: &dyn Host, now: i64) -> Option<Batch> {
     let state = store::load_state(host);
-    if state.retry_at.is_some_and(|at| at > now) {
+    if state.retry_at.is_some_and(|at| at > now) || state.first_send_at.is_some_and(|at| at > now) {
         return None;
     }
     let mut queue = store::load_queue(host);
@@ -216,15 +256,16 @@ pub fn settle(host: &dyn Host, batch: &Batch, delivery: &Delivery, now: i64, ran
                 Delivery::Accepted => {
                     state.last_sent_at = Some(now);
                     state.last_error = None;
+                    store::mark_sent(host);
                 }
                 Delivery::Rejected(status) => state.last_error = Some(format!("rejected{status}")),
                 _ => {}
             }
         }
         Delivery::Forgotten => {
-            store::clear(host, true);
-            let _ = store::replace_install_id(host);
-            state = store::State::default();
+            // The next event makes a new ID, with its install.created and wait.
+            store::clear(host, false);
+            return;
         }
         Delivery::Failed(code) => {
             state.failures = state.failures.saturating_add(1);
@@ -274,14 +315,10 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_queued_before_a_yes_nor_while_locked() {
+    fn nothing_is_queued_once_turned_off_nor_while_locked() {
         use policy::{Choice, Lock, Standing};
         let host = FakeHost::new();
         for standing in [
-            Standing {
-                choice: Choice::Ask,
-                lock: None,
-            },
             Standing {
                 choice: Choice::Off,
                 lock: None,
@@ -313,17 +350,33 @@ mod tests {
         }
         assert!(
             store::install_id(&host).is_none(),
-            "no ID is made without a yes"
+            "no ID is made while statistics are off"
         );
-        let yes = Standing {
-            choice: Choice::On,
+    }
+
+    #[test]
+    fn the_first_event_makes_the_id_and_nothing_goes_for_ten_minutes() {
+        let host = FakeHost::new();
+        let on = policy::Standing {
+            choice: policy::Choice::from_setting(None),
             lock: None,
         };
+        let now = 1_800_000_000;
+        assert_eq!(record(&host, &on, &envelope(), &feature_event(), now), 2);
+        let queue = store::load_queue(&host);
+        assert_eq!(queue[0]["event"], "install.created");
+        assert_eq!(queue[1]["event"], "feature.used");
+        assert!(store::install_id(&host).is_some());
+        assert!(take_batch(&host, now + FIRST_SEND_DELAY - 1).is_none());
         assert_eq!(
-            record(&host, &yes, &envelope(), &feature_event(), 1_800_000_000),
+            take_batch(&host, now + FIRST_SEND_DELAY).unwrap().ids.len(),
+            2
+        );
+        // The next events don't make another ID or wait again.
+        assert_eq!(
+            record(&host, &on, &envelope(), &feature_event(), now + 1),
             1
         );
-        assert_eq!(store::load_queue(&host).len(), 1);
     }
 
     #[test]
@@ -456,15 +509,84 @@ mod tests {
         );
     }
 
+    fn on() -> policy::Standing {
+        policy::Standing {
+            choice: policy::Choice::On,
+            lock: None,
+        }
+    }
+
     #[test]
-    fn a_deleted_install_gets_a_new_id_and_drops_its_queue() {
+    fn a_deleted_install_drops_its_queue_and_the_next_event_starts_over() {
         let host = FakeHost::new();
         let (id, _) = store::ensure_install_id(&host).unwrap();
         queued(&host, 2);
-        let batch = take_batch(&host, 1_800_000_000).unwrap();
-        settle(&host, &batch, &Delivery::Forgotten, 1_800_000_000, 0.5);
+        let now = 1_800_000_000;
+        let batch = take_batch(&host, now).unwrap();
+        settle(&host, &batch, &Delivery::Forgotten, now, 0.5);
         assert!(store::load_queue(&host).is_empty());
-        let new = store::install_id(&host).unwrap();
-        assert_ne!(new, id);
+        assert!(store::install_id(&host).is_none());
+        assert_eq!(record(&host, &on(), &envelope(), &feature_event(), now), 2);
+        assert_ne!(store::install_id(&host).unwrap(), id);
+        assert_eq!(store::load_queue(&host)[0]["event"], "install.created");
+        assert!(take_batch(&host, now + FIRST_SEND_DELAY - 1).is_none());
+    }
+
+    #[test]
+    fn turning_off_and_on_again_keeps_the_id_and_the_first_wait() {
+        let host = FakeHost::new();
+        let now = 1_800_000_000;
+        record(&host, &on(), &envelope(), &feature_event(), now);
+        let id = store::install_id(&host).unwrap();
+        turn_off(&host);
+        assert_eq!(
+            record(&host, &on(), &envelope(), &feature_event(), now + 60),
+            1,
+            "no new install.created"
+        );
+        assert_eq!(store::install_id(&host), Some(id));
+        assert!(
+            take_batch(&host, now + 120).is_none(),
+            "the first wait still holds"
+        );
+        assert!(take_batch(&host, now + FIRST_SEND_DELAY).is_some());
+    }
+
+    #[test]
+    fn an_id_deleted_by_hand_starts_a_new_install_with_a_new_wait() {
+        let host = FakeHost::new();
+        let now = 1_800_000_000;
+        record(&host, &on(), &envelope(), &feature_event(), now);
+        store::forget_id(&host);
+        let later = now + 3600;
+        assert_eq!(
+            record(&host, &on(), &envelope(), &feature_event(), later),
+            2
+        );
+        let queue = store::load_queue(&host);
+        assert_eq!(queue.len(), 2, "the old ID's events were dropped");
+        assert_eq!(queue[0]["event"], "install.created");
+        assert!(take_batch(&host, later + FIRST_SEND_DELAY - 1).is_none());
+    }
+
+    #[test]
+    fn a_batch_the_server_took_marks_that_there_is_something_to_delete() {
+        let host = FakeHost::new();
+        let now = 1_800_000_000;
+        record(&host, &on(), &envelope(), &feature_event(), now);
+        assert!(!store::ever_sent(&host));
+        let batch = take_batch(&host, now + FIRST_SEND_DELAY).unwrap();
+        settle(
+            &host,
+            &batch,
+            &Delivery::Accepted,
+            now + FIRST_SEND_DELAY,
+            0.5,
+        );
+        assert!(store::ever_sent(&host));
+        turn_off(&host);
+        assert!(store::ever_sent(&host), "turning off keeps it");
+        store::clear(&host, false);
+        assert!(!store::ever_sent(&host), "deleting clears it");
     }
 }

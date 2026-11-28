@@ -1,10 +1,15 @@
 //! What statistics keep on this computer, in `~/.pitstop/telemetry/`:
-//! - `install-id`: the random ID, made when the person says yes. Only its
+//! - `install-id`: the random ID, made with the first event. Only its
 //!   hash is ever sent with events (see [`install_key`]);
 //! - `queue.json`: events waiting to be sent, which Settings can show;
-//! - `state.json`: what the quota tracker and the schedule remember.
+//! - `state.json`: what the quota tracker and the schedule remember;
+//! - `off`: kept while statistics are turned off, beside the setting in
+//!   `app.json`, so neither an older version nor a broken file turns them on;
+//! - `sent`: kept once something from the current ID may have reached the
+//!   server, so Settings offers to delete it.
 //!
-//! Nothing here is read from a login, the machine or an account.
+//! Nothing here is read from a login, the machine or an account. The ID is
+//! made the first time an event is queued, never while statistics are off.
 
 use std::path::PathBuf;
 
@@ -26,6 +31,50 @@ pub fn dir(host: &dyn Host) -> PathBuf {
 
 fn id_path(host: &dyn Host) -> PathBuf {
     dir(host).join("install-id")
+}
+
+/// Kept while statistics are turned off, beside the setting in `app.json`:
+/// an older version rewriting `app.json` without the setting, or the file
+/// breaking, never turns them back on.
+fn off_path(host: &dyn Host) -> PathBuf {
+    dir(host).join("off")
+}
+
+/// Kept once the server took a batch from this ID: there is something to
+/// delete there.
+fn sent_path(host: &dyn Host) -> PathBuf {
+    dir(host).join("sent")
+}
+
+/// Whether statistics were turned off on this computer; a mark that can't
+/// be read counts as off.
+pub fn turned_off(host: &dyn Host) -> bool {
+    !matches!(host.read(&off_path(host)), Ok(None))
+}
+
+pub fn set_turned_off(host: &dyn Host, off: bool) -> crate::error::Result<()> {
+    if off {
+        host.write_atomic(&off_path(host), b"off\n")
+    } else {
+        host.remove_file(&off_path(host))
+    }
+}
+
+/// Whether a batch from the current ID was ever sent (it may have been
+/// stored even when the answer got lost).
+pub fn ever_sent(host: &dyn Host) -> bool {
+    host.read(&sent_path(host)).ok().flatten().is_some()
+}
+
+pub fn mark_sent(host: &dyn Host) {
+    if !ever_sent(host) {
+        let _ = host.write_atomic(&sent_path(host), b"sent\n");
+    }
+}
+
+/// A new ID has sent nothing yet.
+pub fn forget_sent(host: &dyn Host) {
+    let _ = host.remove_file(&sent_path(host));
 }
 
 fn queue_path(host: &dyn Host) -> PathBuf {
@@ -110,6 +159,9 @@ pub struct State {
     /// Sends that failed in a row, and when to try again.
     pub failures: u32,
     pub retry_at: Option<i64>,
+    /// Nothing is sent before this: a while after the ID was made, so
+    /// someone who reads the privacy page first can turn it off in time.
+    pub first_send_at: Option<i64>,
 }
 
 pub fn load_state(host: &dyn Host) -> State {
@@ -161,13 +213,21 @@ pub fn trim_queue(queue: &mut Vec<Value>, now: i64) {
 }
 
 /// Everything statistics keep, gone: when they are turned off nothing
-/// waits to be sent, and the ID goes too unless `keep_id`.
+/// waits to be sent, and the ID (with the mark that it sent something)
+/// goes too unless `keep_id`.
 pub fn clear(host: &dyn Host, keep_id: bool) {
     let _ = host.remove_file(&queue_path(host));
     let _ = host.remove_file(&state_path(host));
     if !keep_id {
         let _ = host.remove_file(&id_path(host));
+        let _ = host.remove_file(&sent_path(host));
     }
+}
+
+/// The ID file, gone: after a failed first record, so the next one makes it
+/// again with its `install.created`.
+pub fn forget_id(host: &dyn Host) {
+    let _ = host.remove_file(&id_path(host));
 }
 
 #[cfg(test)]
@@ -211,6 +271,21 @@ mod tests {
         let other = replace_install_id(&host).unwrap();
         assert_ne!(other, id);
         assert_eq!(install_id(&host), Some(other));
+    }
+
+    #[test]
+    fn the_off_mark_is_kept_until_turned_on_and_an_unreadable_one_is_off() {
+        let host = FakeHost::new();
+        assert!(!turned_off(&host));
+        set_turned_off(&host, true).unwrap();
+        assert!(turned_off(&host));
+        clear(&host, false);
+        assert!(
+            turned_off(&host),
+            "deleting the data doesn't turn statistics on"
+        );
+        set_turned_off(&host, false).unwrap();
+        assert!(!turned_off(&host));
     }
 
     #[test]

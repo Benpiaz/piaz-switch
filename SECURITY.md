@@ -20,8 +20,9 @@ Never include real tokens or credential files in a report.
   Cursor), to read that account's usage. No Piaz Switch server ever receives a login.
 - The other requests are a daily download of LiteLLM's public price table, and,
   with Updates on, a look at the latest release on GitHub; nothing is sent with them.
-- Anonymous usage statistics go to `https://openvibecode.dev/api/telemetry` only
-  after the person says yes in the app. They are built from the closed list in
+- Anonymous usage statistics go to `https://openvibecode.dev/api/telemetry` unless
+  they are turned off (Settings → Usage Statistics, `PIAZ_SWITCH_TELEMETRY=0`,
+  `DO_NOT_TRACK=1` or a machine policy file). They are built from the closed list in
   [`telemetry/schema.json`](telemetry/schema.json), carry a hashed random ID, and
   never include a login, a token, an email or an account's name. The code that makes
   them is checked by a test never to reach the vault, a keychain or a login
