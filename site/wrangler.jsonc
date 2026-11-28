@@ -1,4 +1,6 @@
-// The download page and guides, served as static files by Cloudflare Workers.
+// The download page and guides, served as static files by Cloudflare Workers,
+// and the app's anonymous usage statistics endpoint under /api/telemetry
+// (worker/telemetry.js, stored in the D1 database below).
 //
 // Deploy:  cd site && npx wrangler deploy
 //          (the "build" below runs `node build.mjs` first, which writes dist/)
@@ -8,14 +10,33 @@
 // `node build.mjs && npx wrangler deploy` instead.
 // The JSON-LD softwareVersion comes from CHANGELOG.md at build time: after a
 // release, deploy the site again so it shows the new version.
+//
+// Statistics: a new migration in worker/migrations goes out with
+// `npx wrangler d1 migrations apply piaz-switch-telemetry --remote` before the
+// deploy. The dashboard (/api/telemetry/admin) needs the ADMIN_TOKEN secret:
+// `npx wrangler secret put ADMIN_TOKEN`.
 {
   "name": "piaz-switch",
   "compatibility_date": "2026-11-01",
   "build": { "command": "node build.mjs" },
+  // Runs only for /api/*; every other path is a static file, as before.
+  "main": "worker/index.js",
   "assets": {
     "directory": "dist",
+    "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "html_handling": "auto-trailing-slash"
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/api/*"]
   },
+  "d1_databases": [
+    {
+      "binding": "TELEMETRY_DB",
+      "database_name": "piaz-switch-telemetry",
+      "database_id": "55e84d97-83db-4472-a62c-deffd6a8859b",
+      "migrations_dir": "worker/migrations"
+    }
+  ],
+  // The daily sweep of statistics older than 180 days.
+  "triggers": { "crons": ["17 3 * * *"] },
   "routes": [{ "pattern": "openvibecode.dev", "custom_domain": true }]
 }

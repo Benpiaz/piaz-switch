@@ -114,6 +114,7 @@ function copySite(change) {
     filter: (src) => !/[\\/](dist|node_modules|\.wrangler)([\\/]|$)/.test(src.slice(SITE_DIR.length)),
   });
   writeFileSync(join(root, "CHANGELOG.md"), CHANGELOG);
+  cpSync(join(SITE_DIR, "..", "telemetry"), join(root, "telemetry"), { recursive: true });
   change(root);
   return root;
 }
@@ -293,6 +294,8 @@ describe("pages", () => {
       "guides/index.html",
       "en/guides/index.html",
       ...GUIDES.flatMap((g) => [`guides/${g.slug}/index.html`, `en/guides/${g.slug}/index.html`]),
+      "quyen-rieng-tu/index.html",
+      "en/privacy/index.html",
       "404.html",
       "en/404.html",
     ];
@@ -572,12 +575,12 @@ describe("JSON-LD", () => {
 // ---------- crawler files ----------
 
 describe("crawler files", () => {
-  test("sitemap.xml lists the 12 canonical URLs with valid lastmod and nothing else", () => {
+  test("sitemap.xml lists the 14 canonical URLs with valid lastmod and nothing else", () => {
     const xml = read("sitemap.xml");
     assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
     const entries = sitemapEntries();
-    assert.equal(entries.length, 12);
-    assert.equal((xml.match(/<loc>/g) || []).length, 12);
+    assert.equal(entries.length, 14);
+    assert.equal((xml.match(/<loc>/g) || []).length, 14);
     const canonicals = indexable().flatMap((p) => ["vi", "en"].map((lang) => canonicalOf(pageHtml(p.path[lang]))));
     assert.deepEqual(entries.map((e) => e.loc).sort(), canonicals.sort());
     for (const e of entries) {
@@ -628,7 +631,7 @@ describe("crawler files", () => {
     assert.equal(body.host, "openvibecode.dev");
     assert.equal(body.key, KEY);
     assert.equal(body.keyLocation, `https://openvibecode.dev/${KEY}.txt`);
-    assert.equal(body.urlList.length, 12);
+    assert.equal(body.urlList.length, 14);
   });
 
   test("indexnow.mjs refuses to submit before the key file is live", async () => {
@@ -657,7 +660,7 @@ describe("crawler files", () => {
     }
   });
 
-  test("indexnow.mjs submits the 12 URLs once the key is live, and passes on 202", async () => {
+  test("indexnow.mjs submits the 14 URLs once the key is live, and passes on 202", async () => {
     const { submit, ENDPOINT } = await import("./indexnow.mjs");
     const posts = [];
     const fakeFetch = async (url, options = {}) => {
@@ -671,7 +674,7 @@ describe("crawler files", () => {
     assert.equal(posts.length, 1);
     assert.equal(posts[0].url, ENDPOINT);
     assert.equal(posts[0].headers["Content-Type"], "application/json; charset=utf-8");
-    assert.equal(posts[0].body.urlList.length, 12);
+    assert.equal(posts[0].body.urlList.length, 14);
   });
 });
 
@@ -751,7 +754,7 @@ describe("page dates", () => {
       // The 404 pages don't show the version, so they keep their files' date.
       assert.equal(res.pages.find((p) => p.path === "/404.html").lastmod, committed);
       const sitemap = readFileSync(join(dir, "sitemap.xml"), "utf8");
-      assert.equal((sitemap.match(new RegExp(`<lastmod>${expected.replace(/[+]/g, "\\+")}</lastmod>`, "g")) || []).length, 12);
+      assert.equal((sitemap.match(new RegExp(`<lastmod>${expected.replace(/[+]/g, "\\+")}</lastmod>`, "g")) || []).length, 14);
     }
   });
 });
@@ -1398,5 +1401,31 @@ describe("every page", () => {
         assert.ok(name, `${path}: <${m[1]}${(m[2] ?? "").slice(0, 80)}> has no name`);
       }
     }
+  });
+});
+
+// ---------- the privacy page ----------
+
+describe("privacy page", () => {
+  test("it lists every statistics event and field the app can send, in both languages", () => {
+    const schema = JSON.parse(readFileSync(join(SITE_DIR, "..", "telemetry", "schema.json"), "utf8"));
+    for (const path of ["/quyen-rieng-tu/", "/en/privacy/"]) {
+      const article = articleOf(pageHtml(path));
+      for (const [name, spec] of Object.entries(schema.events)) {
+        assert.ok(article.includes(`<code>${name}</code>`), `${path}: ${name}`);
+        if (typeof spec.fields === "object") for (const field of Object.keys(spec.fields)) assert.ok(article.includes(`<code>${field}</code>`), `${path}: ${name}.${field}`);
+      }
+      for (const field of Object.keys(schema.envelope)) assert.ok(article.includes(`<code>${field}</code>`), `${path}: ${field}`);
+    }
+  });
+
+  test("every page's footer links to it, and nothing says the app has no telemetry", () => {
+    for (const { lang, path } of everyPage()) {
+      const html = pageHtml(path);
+      assert.ok(html.includes(`href="${lang === "vi" ? "/quyen-rieng-tu/" : "/en/privacy/"}"`), path);
+      const claims = /no telemetry|không telemetry|không có telemetry|nothing collected|không thu thập dữ liệu|there is no piaz switch server|không có server nào của piaz switch;|\bno server\b(?! (holding|that holds|holds))|không server(?! giữ)/i;
+      assert.ok(!claims.test(textOf(bodyOf(html))), `${path}: ${textOf(bodyOf(html)).match(claims)}`);
+    }
+    assert.ok(!/no telemetry/i.test(read("llms.txt")));
   });
 });

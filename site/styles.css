@@ -1718,6 +1718,11 @@ main:focus {
 .article code {
   overflow-wrap: anywhere;
 }
+/* An event's name in the privacy page's table stays on one line. */
+.article td:first-child > code:only-child {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .article pre {
   margin: 0 0 22px;
   padding: 16px 18px;

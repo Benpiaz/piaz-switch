@@ -222,7 +222,7 @@ export function applyMarkers(html, file, handlers) {
 
 // {{home_top}} is "#top" on the home page itself (the wordmark scrolls up
 // without a reload) and the home page's URL everywhere else.
-export const PLACEHOLDERS = ["lang", "home", "home_top", "guides", "alt_url", "alt_lang", "version", "version_date", "updated", "year"];
+export const PLACEHOLDERS = ["lang", "home", "home_top", "guides", "privacy", "alt_url", "alt_lang", "version", "version_date", "updated", "year"];
 const VERSION_PLACEHOLDER = /\{\{\s*version(?:_date)?\s*\}\}/;
 const PLACEHOLDER_RE = /\{\{\s*([^{}\s]*)\s*\}\}/g;
 
@@ -350,8 +350,46 @@ function relatedList(ctx, page, lang) {
 function crumbs(ctx, page, lang) {
   const list = [{ name: ctx.home[lang].breadcrumb, path: ctx.home.path[lang] }];
   if (page.type === "hub" || page.type === "guide") list.push({ name: ctx.hub[lang].breadcrumb, path: ctx.hub.path[lang] });
-  if (page.type === "guide") list.push({ name: page[lang].breadcrumb, path: page.path[lang] });
+  if (page.type === "guide" || page.type === "doc") list.push({ name: page[lang].breadcrumb, path: page.path[lang] });
   return list;
+}
+
+/** Pages with a breadcrumb trail: all but the home page and the 404s. */
+const hasCrumbs = (page) => page.type === "hub" || page.type === "guide" || page.type === "doc";
+
+// The words of the statistics table on the privacy page.
+const EVENT_WORDS = {
+  vi: { event: "Sự kiện", when: "Khi nào", fields: "Các trường", none: "Không có", same: "Như {event}", envelope: "Sự kiện nào cũng có thêm:" },
+  en: { event: "Event", when: "When", fields: "Fields", none: "None", same: "Same as {event}", envelope: "Every event also has:" },
+};
+
+/** Every event of telemetry/schema.json, as the privacy page lists them: made
+ * from the contract itself, so the page can't say less than the app sends. */
+export function eventsTable(schema, lang) {
+  const w = EVENT_WORDS[lang];
+  const code = (name) => `<code>${escapeHtml(name)}</code>`;
+  const rows = Object.entries(schema.events).map(([name, spec]) => {
+    const fields =
+      typeof spec.fields === "string"
+        ? escapeHtml(w.same.replace("{event}", spec.fields))
+        : Object.keys(spec.fields).length
+          ? Object.keys(spec.fields).map(code).join(", ")
+          : w.none;
+    return `    <tr><td>${code(name)}</td><td>${escapeHtml(spec.when[lang])}</td><td>${fields}</td></tr>`;
+  });
+  return [
+    `<div class="table-wrap">`,
+    `<table>`,
+    `  <thead>`,
+    `    <tr><th scope="col">${w.event}</th><th scope="col">${w.when}</th><th scope="col">${w.fields}</th></tr>`,
+    `  </thead>`,
+    `  <tbody>`,
+    ...rows,
+    `  </tbody>`,
+    `</table>`,
+    `</div>`,
+    `<p>${w.envelope} ${Object.keys(schema.envelope).map(code).join(", ")}.</p>`,
+  ].join("\n");
 }
 
 function breadcrumbNav(ctx, page, lang) {
@@ -439,11 +477,11 @@ export function jsonLdGraph(ctx, page, lang, dateModified) {
     dateModified,
     primaryImageOfPage: { "@type": "ImageObject", url: SITE.ogImage.url, width: SITE.ogImage.width, height: SITE.ogImage.height },
   };
-  if (page.type === "hub" || page.type === "guide") webpage.breadcrumb = ref(`${url}#breadcrumb`);
+  if (hasCrumbs(page)) webpage.breadcrumb = ref(`${url}#breadcrumb`);
   if (page.type === "hub") webpage.mainEntity = ref(`${url}#guides`);
   graph.push(webpage);
 
-  if (page.type === "hub" || page.type === "guide") {
+  if (hasCrumbs(page)) {
     graph.push({
       "@type": "BreadcrumbList",
       "@id": `${url}#breadcrumb`,
@@ -543,7 +581,7 @@ export function llmsTxt(ctx) {
     "- Limits shown: 5-hour, weekly or monthly, and per-model usage with reset times and pace, plus an All accounts together row per tool, weighted by plan.",
     "- Automation: automatic switching (at a chosen share, to the account with the most left or the one whose week resets first) and warm-up cover Claude Code only.",
     "- Cost: tokens and estimated cost at API prices, read from the Claude Code and Codex logs on the computer.",
-    "- Privacy: no server, no telemetry, no account with Piaz Switch. Parked logins are encrypted with AES-256-GCM, with the key in Windows Credential Manager or the macOS Keychain; each login only goes to the service that issued it.",
+    `- Privacy: no account with Piaz Switch and no server that holds logins. Parked logins are encrypted with AES-256-GCM, with the key in Windows Credential Manager or the macOS Keychain; each login only goes to the service that issued it. Anonymous usage statistics (account counts, how full limits get, switches; never an email, an account name or a login) are sent only after the person says yes in the app: [what is sent and how to turn it off](${abs("/en/privacy/")}).`,
     "- Signing: the macOS app is signed and notarized by Apple; the Windows installer is not code-signed yet.",
     "- License: everything published after 0.6.2 is under the Piaz Switch License 1.0: free to use, at work too; the source is public to read and build for yourself; selling it, cloning it into another product or giving out copies is not allowed. Versions up to 0.6.2 shipped under MIT with the Commons Clause and stay under it. Either way the app is source-available.",
     `- Latest version: ${version.version} (${version.date}).`,
@@ -635,6 +673,8 @@ export async function build({ siteDir = SITE_DIR, outDir = join(siteDir, "dist")
   const home = PAGES.find((p) => p.type === "home");
   const hub = PAGES.find((p) => p.type === "hub");
   if (!home || !hub) fail("pages.mjs", "needs a home page and a guides hub");
+  const privacy = PAGES.find((p) => p.id === "privacy");
+  if (!privacy) fail("pages.mjs", "needs the privacy page: the footer links to it");
 
   if (!existsSync(changelog)) fail(changelog, "missing CHANGELOG");
   const version = parseChangelog(readFileSync(changelog, "utf8"), changelog);
@@ -649,7 +689,17 @@ export async function build({ siteDir = SITE_DIR, outDir = join(siteDir, "dist")
   }
   if (!/^[0-9a-f]{32}$/.test(key ?? "")) fail("indexnow.json", '"key" must be 32 lowercase hex characters');
 
-  const ctx = { SITE, GUIDES, PAGES, home, hub, version };
+  // The statistics contract, which the privacy page lists event by event.
+  const schemaFile = join(siteDir, "..", "telemetry", "schema.json");
+  if (!existsSync(schemaFile)) fail(schemaFile, "missing the statistics contract");
+  let telemetry;
+  try {
+    telemetry = JSON.parse(readFileSync(schemaFile, "utf8"));
+  } catch (e) {
+    fail(schemaFile, `not valid JSON (${e.message})`);
+  }
+
+  const ctx = { SITE, GUIDES, PAGES, home, hub, version, telemetry };
   const loadPartial = (name) => readSource(siteDir, `partials/${name}.html`);
 
   // Check every source file once, so an error names the file it is in.
@@ -663,7 +713,7 @@ export async function build({ siteDir = SITE_DIR, outDir = join(siteDir, "dist")
     checkPlaceholders(text, rel);
     for (const lang of LANGS) stripLangDocument(text, lang, rel);
     applyLangAttributes(text, "vi", rel);
-    if (rel.startsWith("guides/") && /<h1[\s>]/i.test(text)) fail(rel, "has an <h1>: the guide layout writes it from the h1 in pages.mjs");
+    if ((rel.startsWith("guides/") || rel.startsWith("pages/")) && /<h1[\s>]/i.test(text)) fail(rel, "has an <h1>: the layout writes it from the h1 in pages.mjs");
   }
 
   rmSync(outDir, { recursive: true, force: true });
@@ -681,7 +731,15 @@ export async function build({ siteDir = SITE_DIR, outDir = join(siteDir, "dist")
       const files = [page.source, ...included.files, "pages.mjs"];
       const handlers = {};
       if (page.type === "home" || page.type === "hub") handlers["guide-list"] = () => guideCards(ctx, lang, page.type === "hub" ? "h2" : "h3");
-      if (page.type === "hub" || page.type === "guide") handlers.breadcrumb = () => breadcrumbNav(ctx, page, lang);
+      if (hasCrumbs(page)) handlers.breadcrumb = () => breadcrumbNav(ctx, page, lang);
+      if (page.type === "doc") {
+        if (!texts.h1 || texts.h1.length > 110) fail("pages.mjs", `page "${page.id}" needs a ${lang} h1 of at most 110 characters`);
+        files.push(page.article[lang], "../telemetry/schema.json");
+        handlers.article = () => {
+          const body = readSource(siteDir, page.article[lang]).replace(/\n$/, "");
+          return `<h1>${escapeHtml(texts.h1)}</h1>\n${body.replace("<!-- @telemetry-events -->", () => eventsTable(telemetry, lang))}`;
+        };
+      }
       if (page.type === "guide") {
         if (!texts.h1 || texts.h1.length > 110) fail("pages.mjs", `guide "${page.id}" needs a ${lang} h1 of at most 110 characters`);
         files.push(page.article[lang]);
@@ -707,6 +765,7 @@ export async function build({ siteDir = SITE_DIR, outDir = join(siteDir, "dist")
           home: home.path[lang],
           home_top: page.type === "home" ? "#top" : home.path[lang],
           guides: hub.path[lang],
+          privacy: privacy.path[lang],
           alt_url: altPath,
           alt_lang: other,
           version: `v${version.version}`,

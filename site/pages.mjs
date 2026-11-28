@@ -60,7 +60,7 @@ export const SITE = {
         "Dòng Tổng tất cả tài khoản cho từng công cụ, cân theo cỡ gói",
         "Tự đổi tài khoản và warm-up cho Claude Code",
         "Token và chi phí ước tính theo giá API, đọc từ log Claude Code và Codex trên máy",
-        "Login đã park được mã hoá AES-256-GCM; không server, không telemetry",
+        "Login đã park được mã hoá AES-256-GCM; không server giữ login, số liệu ẩn danh chỉ gửi khi bạn đồng ý",
         "Dòng lệnh piaz-switch",
         "Giao diện tiếng Việt và tiếng Anh, sáng và tối",
       ],
@@ -70,7 +70,7 @@ export const SITE = {
         "An All accounts together row for each tool, weighted by plan",
         "Automatic switching and warm-up for Claude Code",
         "Tokens and estimated cost at API prices from local Claude Code and Codex logs",
-        "Parked logins encrypted with AES-256-GCM; no server, no telemetry",
+        "Parked logins encrypted with AES-256-GCM; no server holds them, anonymous statistics only if you agree",
         "The piaz-switch command line",
         "English and Vietnamese interface, light and dark themes",
       ],
@@ -208,6 +208,26 @@ export const PAGES = [
     en: guide.en,
   })),
   {
+    id: "privacy",
+    type: "doc",
+    source: "layouts/doc.html",
+    article: { vi: "pages/privacy.vi.html", en: "pages/privacy.en.html" },
+    ogType: "article",
+    path: { vi: "/quyen-rieng-tu/", en: "/en/privacy/" },
+    vi: {
+      title: "Quyền riêng tư và số liệu ẩn danh — Piaz Switch",
+      description: "Piaz Switch giữ login ngay trên máy bạn. Số liệu sử dụng ẩn danh chỉ được gửi khi bạn đồng ý: gửi gì, không bao giờ gửi gì, cách xem, tắt và xoá dữ liệu.",
+      h1: "Quyền riêng tư: Piaz Switch giữ gì trên máy và gửi gì đi",
+      breadcrumb: "Quyền riêng tư",
+    },
+    en: {
+      title: "Privacy and Anonymous Usage Statistics — Piaz Switch",
+      description: "Piaz Switch keeps your logins on your computer. Anonymous usage statistics are sent only if you agree: what is sent, what never is, and how to see or stop it.",
+      h1: "Privacy: what Piaz Switch keeps on your computer and what it sends",
+      breadcrumb: "Privacy",
+    },
+  },
+  {
     id: "404",
     type: "404",
     source: "layouts/404.html",
@@ -229,7 +249,7 @@ export const PAGES = [
 
 export const LANGS = ["vi", "en"];
 
-// The 12 pages search engines should index: everything except the 404s.
+// The 14 pages search engines should index: everything except the 404s.
 export function indexablePages() {
   return PAGES.filter((page) => !page.noindex);
 }

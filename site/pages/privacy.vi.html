@@ -1,0 +1,38 @@
+<p>Piaz Switch là một app trên máy bạn, không phải một dịch vụ: không cần tài khoản của chúng tôi và không có server nào giữ login của bạn. Trang này nói rõ những gì ở lại trên máy, những gì app gửi đi và gửi tới đâu, và số liệu sử dụng ẩn danh mà app chỉ gửi khi bạn đồng ý.</p>
+
+<h2>Login của bạn ở lại trên máy bạn</h2>
+<p>Login đã park được mã hoá AES-256-GCM trong <code>~/.pitstop/vault/</code>, khoá nằm trong Windows Credential Manager hoặc macOS Keychain. Mỗi login chỉ được gửi tới đúng dịch vụ đã cấp nó:</p>
+<ul>
+  <li>mức dùng của từng tài khoản được đọc từ Anthropic, OpenAI hoặc Cursor bằng chính login của tài khoản đó, giống cách các tool tự đọc;</li>
+  <li>với Claude Code, app còn hỏi Anthropic mỗi login là của ai, mỗi lần token của nó đổi, và khi bật Warm-up, một tin ngắn cho mỗi tài khoản được chọn để bắt đầu chu kỳ 5 giờ;</li>
+  <li>mỗi ngày một lần app tải bảng giá công khai của LiteLLM cho pane Mức dùng, và khi bật Cập nhật, vài giờ một lần xem bản phát hành mới nhất của dự án trên GitHub. Cả hai không gửi gì về bạn.</li>
+</ul>
+<p>Log phiên của các tool, mà pane Mức dùng đọc để tính token và chi phí ước tính, chỉ được đọc trên máy bạn.</p>
+
+<h2>Số liệu sử dụng ẩn danh, chỉ khi bạn đồng ý</h2>
+<p>App hỏi một lần trong pane Tài khoản xem có được gửi số liệu sử dụng ẩn danh không. Chưa đồng ý thì không gửi gì. Số liệu này giúp Ben thấy Piaz Switch được dùng ra sao: mỗi người giữ bao nhiêu tài khoản cho từng công cụ, giới hạn đã dùng tới đâu trước khi reset, lúc nào tự đổi tài khoản, và lần đọc nào bị lỗi, để mặc định và cả app tốt hơn.</p>
+<p>Những thứ không bao giờ có trong đó: email, tên hay nhãn của tài khoản, tổ chức, login hay token, đường dẫn file, nội dung phiên làm việc, tên máy tính, múi giờ của bạn. Cụ thể:</p>
+<ul>
+  <li><strong>Một ID ngẫu nhiên, đã băm.</strong> Khi bạn đồng ý, app tạo một ID ngẫu nhiên trên máy, không suy ra từ máy hay tài khoản nào. Sự kiện chỉ mang bản băm SHA-256 có salt của nó.</li>
+  <li><strong>Tài khoản chỉ là số.</strong> Mỗi tài khoản được gửi dưới dạng số thứ tự (1, 2, 3…), chỉ có nghĩa trên máy bạn.</li>
+  <li><strong>Làm tròn có chủ đích.</strong> Thời gian chỉ tới giờ, không có phút; mức dùng làm tròn 5%; số tài khoản theo khoảng (2, 3, 4–5…).</li>
+  <li><strong>Một danh sách đóng.</strong> App chỉ gửi được các sự kiện và trường trong bảng dưới đây, mỗi trường có tập giá trị cố định. Danh sách là file <a href="https://github.com/Benpiaz/piaz-switch/blob/main/telemetry/schema.json" target="_blank" rel="noopener">telemetry/schema.json</a> trong mã nguồn: app bỏ mọi thứ không có trong đó và server từ chối nó.</li>
+  <li><strong>Không có yêu cầu thêm.</strong> Số liệu mức dùng lấy từ chính những lần đọc app vẫn làm cho cửa sổ của nó. Không có yêu cầu nào tới Anthropic, OpenAI hay Cursor chỉ để lấy số liệu.</li>
+</ul>
+
+<h2>Mọi sự kiện app có thể gửi</h2>
+<!-- @telemetry-events -->
+
+<h2>Gửi tới đâu và giữ bao lâu</h2>
+<p>Số liệu được gửi tới <code>https://openvibecode.dev/api/telemetry</code>, Cloudflare Worker của chính trang này, và lưu trong một database Cloudflare D1. Không lưu kèm địa chỉ IP, header hay user agent. Cloudflare, nơi chạy trang này, có thể giữ địa chỉ của request trong log riêng của họ như mọi nhà cung cấp hosting. Sự kiện bị xoá sau 180 ngày. Ben chỉ xem số tổng của nhiều bản cài, không bao giờ xem riêng một bản cài, và có thể công bố các số tổng đó.</p>
+
+<h2>Xem, tắt hoặc xoá</h2>
+<ul>
+  <li><strong>Xem:</strong> Cài đặt → Số liệu sử dụng → Xem sự kiện chờ cho thấy các sự kiện đang chờ gửi, đúng như sẽ được gửi đi.</li>
+  <li><strong>Tắt:</strong> tắt Gửi số liệu sử dụng ẩn danh trong Cài đặt. Những gì đang chờ bị bỏ ngay.</li>
+  <li><strong>Xoá:</strong> Xoá dữ liệu của tôi trên server xoá mọi sự kiện đã gửi từ máy bạn và bắt đầu lại với một ID ngẫu nhiên mới.</li>
+  <li><strong>Cho cả một máy:</strong> đặt biến môi trường <code>PIAZ_SWITCH_TELEMETRY=0</code> hoặc <code>DO_NOT_TRACK=1</code>, hoặc ghi <code>{"telemetry": false}</code> vào <code>%ProgramData%\PiazSwitch\policy.json</code> (Windows), <code>/Library/Application Support/PiazSwitch/policy.json</code> (macOS) hoặc <code>/etc/piaz-switch/policy.json</code> (Linux). Bất kỳ cách nào cũng tắt số liệu, đè lên công tắc trong Cài đặt. Máy CI không gửi gì.</li>
+</ul>
+
+<h2>Trang web này</h2>
+<p>openvibecode.dev đếm lượt truy cập bằng PostHog (trang đã xem, lượt bấm link tải, và bản ghi cách trang được dùng). Phần này tách biệt với số liệu của app ở trên.</p>
