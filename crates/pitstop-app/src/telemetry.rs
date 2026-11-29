@@ -1,6 +1,8 @@
-//! Anonymous usage statistics in the app: on unless turned off in Settings,
-//! made from what the app already does (the activity log, the usage reads),
-//! kept in a queue Settings can show, and sent in the background. The rules
+//! Anonymous usage statistics in the app: on unless turned off by `PIAZ_SWITCH_TELEMETRY=0`, `DO_NOT_TRACK=1`, a CI
+//! machine, a machine policy or `"telemetry": false` in `~/.pitstop/app.json`,
+//! with no switch in the window; the privacy page and the README say how.
+//! Made from what the app already does (the activity log, the usage reads),
+//! kept in a queue on this computer, and sent in the background. The rules
 //! and the events are in pitstop-core's `telemetry` and
 //! `telemetry/schema.json`.
 
@@ -9,17 +11,16 @@ use std::time::Duration;
 
 use pitstop_core::activity::{verb, Entry};
 use pitstop_core::telemetry::events::{self, ReadFailure, FAILURE_EVERY};
-use pitstop_core::telemetry::policy::{self, Choice, Lock, Standing};
+use pitstop_core::telemetry::policy::{self, Choice, Standing};
 use pitstop_core::telemetry::send::{self, Delivery, Transport};
 use pitstop_core::telemetry::{self as stats, quota, store, Envelope};
 use pitstop_core::Host;
-use serde::Serialize;
 use serde_json::{json, Map, Value};
 use tauri::AppHandle;
 
 use crate::app;
 use crate::i18n::Lang;
-use crate::model::{Snapshot, UiError, UsageView};
+use crate::model::{Snapshot, UsageView};
 use crate::settings;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -46,18 +47,12 @@ fn url() -> String {
         .unwrap_or_else(|| stats::URL.to_owned())
 }
 
-/// Where statistics stand: the switch in Settings, and whatever turns them
-/// off over it.
+/// Where statistics stand: the setting in `app.json`, and whatever turns
+/// them off over it.
 pub fn standing(host: &dyn Host) -> Standing {
     let policy_bytes = std::fs::read(policy::policy_path(&env)).ok();
-    // Off if either says so: the setting, or the mark kept beside it.
-    let choice = if store::turned_off(host) {
-        Choice::Off
-    } else {
-        Choice::from_setting(settings::telemetry(host))
-    };
     Standing {
-        choice,
+        choice: Choice::from_setting(settings::telemetry(host)),
         lock: policy::lock(
             &env,
             policy_bytes.as_deref(),
@@ -121,8 +116,8 @@ fn envelope(host: &dyn Host) -> Envelope {
     Envelope::here(VERSION, cfg!(debug_assertions), lang, os_major())
 }
 
-/// Queue events, if statistics are on, asked under the lock so a switch
-/// turned off a moment before wins. An event the contract refuses is left out;
+/// Queue events, if statistics are on, asked under the lock so statistics
+/// turned off a moment before win. An event the contract refuses is left out;
 /// nothing here ever stops what the app was doing.
 fn record_all(host: &dyn Host, events: Vec<(&'static str, Map<String, Value>)>) {
     if events.is_empty() {
@@ -371,6 +366,7 @@ fn jitter() -> f64 {
 /// or the round's share is spent.
 fn flush(host: &dyn Host) {
     if !standing(host).sending() {
+        drop_waiting(host);
         return;
     }
     let http = send::Http::new(VERSION);
@@ -390,8 +386,6 @@ fn flush(host: &dyn Host) {
         if !standing(host).sending() {
             return;
         }
-        // From here the server may store it even if its answer is lost.
-        store::mark_sent(host);
         let delivery = http.post(&events_url, &batch.body);
         {
             let _guard = LOCK.lock();
@@ -404,6 +398,15 @@ fn flush(host: &dyn Host) {
         if !matches!(delivery, Delivery::Accepted | Delivery::Rejected(_)) {
             return;
         }
+    }
+}
+
+/// Statistics turned off: whatever waits is dropped unsent, and the ID
+/// stays, so turning them on again is not a new install.
+fn drop_waiting(host: &dyn Host) {
+    let _guard = LOCK.lock();
+    if !standing(host).sending() && !store::load_queue(host).is_empty() {
+        stats::turn_off(host);
     }
 }
 
@@ -450,131 +453,12 @@ pub fn feature(name: &'static str) {
     record(&host, "feature.used", object(json!({"feature": name})));
 }
 
-// ---------- Settings ----------
-
-/// What Settings shows of statistics.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TelemetryView {
-    pub choice: Choice,
-    pub lock: Option<Lock>,
-    /// Events waiting to be sent.
-    pub pending: usize,
-    pub last_sent_at: Option<i64>,
-    pub last_error: Option<String>,
-    /// The server took something from this computer's ID, so there is
-    /// something to delete there, statistics on or off.
-    pub sent: bool,
-}
-
-fn view(host: &dyn Host) -> TelemetryView {
-    let standing = standing(host);
-    let state = store::load_state(host);
-    TelemetryView {
-        choice: standing.choice,
-        lock: standing.lock,
-        pending: store::load_queue(host).len(),
-        last_sent_at: state.last_sent_at,
-        last_error: state.last_error,
-        sent: store::ever_sent(host),
-    }
-}
+// ---------- the window ----------
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     tauri::async_runtime::spawn_blocking(work)
         .await
         .expect("a blocking task panicked")
-}
-
-#[tauri::command]
-pub async fn get_telemetry() -> TelemetryView {
-    blocking(|| view(&app::host())).await
-}
-
-/// The switch in Settings. On says the app started (the first event makes
-/// the ID if there is none); off drops everything waiting and keeps nothing
-/// but the ID, so turning it on again is not a new install.
-#[tauri::command]
-pub async fn set_telemetry(app: AppHandle, on: bool) -> Result<TelemetryView, UiError> {
-    blocking(move || {
-        let host = app::host();
-        if on && standing(&host).lock.is_some() {
-            return Err(UiError::new(
-                "telemetryLocked",
-                "statistics are turned off on this computer",
-            ));
-        }
-        {
-            let _guard = LOCK.lock();
-            // Off: the mark first, so it holds even if app.json can't be written.
-            if !on {
-                store::set_turned_off(&host, true).map_err(|e| UiError::from(&e))?;
-                stats::turn_off(&host);
-            }
-            let mut saved = settings::load(&host);
-            saved.telemetry = Some(on);
-            settings::save(&host, &saved).map_err(|e| UiError::from(&e))?;
-            if on {
-                store::set_turned_off(&host, false).map_err(|e| UiError::from(&e))?;
-            }
-        }
-        if on {
-            // The first event makes the ID again if it was deleted.
-            announce(&app, false);
-        }
-        Ok(view(&host))
-    })
-    .await
-}
-
-/// The events waiting to be sent, exactly as they will be sent.
-#[derive(Debug, Clone, Serialize)]
-pub struct Waiting {
-    /// How many wait in all.
-    pub total: usize,
-    /// The next ones to go, in the order they will be sent.
-    pub events: Vec<Value>,
-}
-
-/// How many of the waiting events Settings shows.
-const WAITING_SHOWN: usize = 100;
-
-#[tauri::command]
-pub async fn telemetry_pending() -> Waiting {
-    blocking(|| {
-        feature("telemetry.preview");
-        let queue = store::load_queue(&app::host());
-        Waiting {
-            total: queue.len(),
-            events: queue.into_iter().take(WAITING_SHOWN).collect(),
-        }
-    })
-    .await
-}
-
-/// Ask the server to delete everything it holds from this install, then
-/// start over: the next event, if statistics are on, makes a new ID.
-#[tauri::command]
-pub async fn forget_telemetry() -> Result<TelemetryView, UiError> {
-    blocking(|| {
-        let host = app::host();
-        if let Some(id) = store::install_id(&host) {
-            let body = json!({ "install": id }).to_string();
-            let delivery = send::Http::new(VERSION).post(&format!("{}/v1/delete", url()), &body);
-            if delivery != Delivery::Accepted {
-                return Err(UiError::new(
-                    "telemetryUnreachable",
-                    "the statistics server could not be reached",
-                ));
-            }
-        }
-        {
-            let _guard = LOCK.lock();
-            store::clear(&host, false);
-        }
-        Ok(view(&host))
-    })
-    .await
 }
 
 /// A feature the window saw used.

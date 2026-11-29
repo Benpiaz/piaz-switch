@@ -10,7 +10,7 @@
 <p>Log phiên của các tool, mà pane Mức dùng đọc để tính token và chi phí ước tính, chỉ được đọc trên máy bạn.</p>
 
 <h2>Số liệu sử dụng ẩn danh</h2>
-<p>App gửi số liệu sử dụng ẩn danh, trừ khi bạn tắt trong Cài đặt → Số liệu sử dụng (xem bên dưới). Trong 10 phút đầu sau lần chạy đầu tiên app không gửi gì, để bạn kịp tắt trước khi có gì rời khỏi máy. Số liệu này giúp Ben thấy Piaz Switch được dùng ra sao: mỗi người giữ bao nhiêu tài khoản cho từng công cụ, giới hạn đã dùng tới đâu trước khi reset, lúc nào tự đổi tài khoản, và lần đọc nào bị lỗi, để mặc định và cả app tốt hơn.</p>
+<p>App gửi số liệu sử dụng ẩn danh, trừ khi bạn tắt nó (cách tắt ở bên dưới). Trong 10 phút đầu sau lần chạy đầu tiên app không gửi gì, để bạn kịp tắt trước khi có gì rời khỏi máy. Số liệu này giúp Ben thấy Piaz Switch được dùng ra sao: mỗi người giữ bao nhiêu tài khoản cho từng công cụ, giới hạn đã dùng tới đâu trước khi reset, lúc nào tự đổi tài khoản, và lần đọc nào bị lỗi, để mặc định và cả app tốt hơn.</p>
 <p>Những thứ không bao giờ có trong đó: email, tên hay nhãn của tài khoản, tổ chức, login hay token, đường dẫn file, nội dung phiên làm việc, tên máy tính, múi giờ của bạn. Cụ thể:</p>
 <ul>
   <li><strong>Một ID ngẫu nhiên, đã băm.</strong> App tạo một ID ngẫu nhiên trên máy, không suy ra từ máy hay tài khoản nào. Sự kiện chỉ mang bản băm SHA-256 có salt của nó.</li>
@@ -27,11 +27,13 @@
 <p>Số liệu được gửi tới <code>https://openvibecode.dev/api/telemetry</code>, Cloudflare Worker của chính trang này, và lưu trong một database Cloudflare D1. Không lưu kèm địa chỉ IP, header hay user agent. Cloudflare, nơi chạy trang này, có thể giữ địa chỉ của request trong log riêng của họ như mọi nhà cung cấp hosting. Sự kiện bị xoá sau 180 ngày. Ben chỉ xem số tổng của nhiều bản cài, không bao giờ xem riêng một bản cài, và có thể công bố các số tổng đó.</p>
 
 <h2>Xem, tắt hoặc xoá</h2>
+<p>Trong app không có công tắc cho số liệu. Bạn tắt nó bằng một trong các cách dưới đây; cách nào cũng được, và không gì bật lại được khi một cách đang tắt.</p>
 <ul>
-  <li><strong>Xem:</strong> Cài đặt → Số liệu sử dụng → Xem sự kiện chờ cho thấy các sự kiện đang chờ gửi, đúng như sẽ được gửi đi.</li>
-  <li><strong>Tắt:</strong> tắt Gửi số liệu sử dụng ẩn danh trong Cài đặt. Những gì đang chờ bị bỏ ngay.</li>
-  <li><strong>Xoá:</strong> Xoá dữ liệu của tôi trên server xoá mọi sự kiện đã gửi từ máy bạn và bắt đầu lại với một ID ngẫu nhiên mới.</li>
-  <li><strong>Cho cả một máy:</strong> đặt biến môi trường <code>PIAZ_SWITCH_TELEMETRY=0</code> hoặc <code>DO_NOT_TRACK=1</code>, hoặc ghi <code>{"telemetry": false}</code> vào <code>%ProgramData%\PiazSwitch\policy.json</code> (Windows), <code>/Library/Application Support/PiazSwitch/policy.json</code> (macOS) hoặc <code>/etc/piaz-switch/policy.json</code> (Linux). Bất kỳ cách nào cũng tắt số liệu, đè lên công tắc trong Cài đặt. Máy CI không gửi gì.</li>
+  <li><strong>Tắt bằng biến môi trường:</strong> đặt <code>PIAZ_SWITCH_TELEMETRY=0</code> hoặc <code>DO_NOT_TRACK=1</code> (trên Windows là biến môi trường của người dùng), rồi mở lại app.</li>
+  <li><strong>Tắt bằng file cài đặt:</strong> thêm <code>"telemetry": false</code> vào <code>~/.pitstop/app.json</code>. Cách này dùng được trên mọi máy, kể cả khi app được mở từ Dock trên macOS, và có hiệu lực ngay.</li>
+  <li><strong>Tắt cho cả một máy:</strong> ghi <code>{"telemetry": false}</code> vào <code>%ProgramData%\PiazSwitch\policy.json</code> (Windows), <code>/Library/Application Support/PiazSwitch/policy.json</code> (macOS) hoặc <code>/etc/piaz-switch/policy.json</code> (Linux). Máy CI không gửi gì.</li>
+  <li><strong>Xem:</strong> các sự kiện đang chờ gửi nằm trong <code>~/.pitstop/telemetry/queue.json</code>, đúng như sẽ được gửi đi. Khi đã tắt, app không ghi thêm gì và bỏ những gì đang chờ.</li>
+  <li><strong>Xoá:</strong> sự kiện tự bị xoá sau 180 ngày. Muốn xoá ngay, hãy tắt số liệu rồi gửi ID trong <code>~/.pitstop/telemetry/install-id</code> tới server. Trên macOS hoặc Linux: <code>curl -X POST https://openvibecode.dev/api/telemetry/v1/delete -d "{\"install\":\"$(cat ~/.pitstop/telemetry/install-id)\"}"</code>. Trên Windows (PowerShell): <code>Invoke-RestMethod -Method Post -Uri https://openvibecode.dev/api/telemetry/v1/delete -Body ('{"install":"' + (Get-Content "$HOME\.pitstop\telemetry\install-id") + '"}')</code>. Server xoá mọi sự kiện của ID đó và không nhận thêm gì từ nó nữa.</li>
 </ul>
 
 <h2>Trang web này</h2>

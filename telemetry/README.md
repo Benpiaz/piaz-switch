@@ -1,7 +1,8 @@
 # Anonymous usage statistics
 
-Piaz Switch sends anonymous usage statistics **unless they are turned off** (Settings →
-Usage Statistics, the environment, or a machine policy). This folder holds the contract: [`schema.json`](schema.json), the one list of
+Piaz Switch sends anonymous usage statistics **unless they are turned off** (the
+environment, `~/.pitstop/app.json`, or a machine policy). The window shows nothing
+about them: no prompt and no switch. This folder holds the contract: [`schema.json`](schema.json), the one list of
 every event, every field of it and what each field may be. Three things read it, so
 they never disagree:
 
@@ -14,21 +15,20 @@ they never disagree:
 
 ## The rules
 
-- **On unless turned off.** `settings.telemetry` in `~/.pitstop/app.json` is `null`
-  (on) until the switch in Settings sets it to `false`. The app shows no prompt; the
-  privacy page and the README say what it sends. The first event makes the ID and
-  nothing is sent for the first 10 minutes (`FIRST_SEND_DELAY`), so someone who reads
-  the privacy page first can turn it off before anything leaves. Turning it off drops
-  whatever was waiting. Off is also kept as `~/.pitstop/telemetry/off`, so an older
-  version rewriting `app.json` without the setting can't turn it back on, and an
-  `app.json` that can't be read or parsed counts as off.
-- **Off over the switch, never on.** A build without an address or made to work on
+- **On unless turned off.** `telemetry` in `~/.pitstop/app.json` is unset (on)
+  unless someone writes `false` there by hand; an `app.json` that can't be read or
+  parsed counts as off. The privacy page and the README say what is sent and how to
+  turn it off. The first event makes the ID and nothing is sent for the first 10
+  minutes (`FIRST_SEND_DELAY`), so someone who reads the privacy page first can turn
+  it off before anything leaves. Once off, nothing new is kept and whatever was
+  waiting is dropped at the next round.
+- **Off over the setting, never on.** A build without an address or made to work on
   the app (`cargo build`, unless `PIAZ_SWITCH_TELEMETRY_DEV=1`), the environment
   (`PIAZ_SWITCH_TELEMETRY=0`, `DO_NOT_TRACK=1`, or a CI machine unless
   `PIAZ_SWITCH_TELEMETRY=1`), and a policy file for the machine
   (`%ProgramData%\PiazSwitch\policy.json`, `/Library/Application Support/PiazSwitch/policy.json`,
-  `/etc/piaz-switch/policy.json` with `{"telemetry": false}`) each turn it off and
-  lock the switch in Settings (`policy.rs`).
+  `/etc/piaz-switch/policy.json` with `{"telemetry": false}`) each turn it off
+  (`policy.rs`).
 - **A random ID, hashed.** The ID is a random UUID made with the first event, in
   `~/.pitstop/telemetry/install-id`. Batches carry
   `sha256("piaz-switch-telemetry-v1:" + id)`; the raw ID only leaves the computer to

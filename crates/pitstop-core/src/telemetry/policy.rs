@@ -1,12 +1,13 @@
-//! Whether statistics may be sent. They are on unless the person turns them
-//! off in Settings, and three things turn them off over that, never on: the
-//! build, the environment, and a policy file for the whole machine.
+//! Whether statistics may be sent. They are on unless the setting in
+//! `app.json` says `false`, and three things turn them off over that, never
+//! on: the build, the environment, and a policy file for the whole machine.
+//! The window shows none of it.
 
 use std::path::PathBuf;
 
 use serde::Serialize;
 
-/// What turned statistics off over the switch in Settings.
+/// What turned statistics off over the setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Lock {
@@ -19,7 +20,7 @@ pub enum Lock {
     Policy,
 }
 
-/// The switch in Settings.
+/// The setting in `app.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Choice {

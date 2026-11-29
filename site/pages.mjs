@@ -60,7 +60,7 @@ export const SITE = {
         "Dòng Tổng tất cả tài khoản cho từng công cụ, cân theo cỡ gói",
         "Tự đổi tài khoản và warm-up cho Claude Code",
         "Token và chi phí ước tính theo giá API, đọc từ log Claude Code và Codex trên máy",
-        "Login đã park được mã hoá AES-256-GCM; không server giữ login, số liệu ẩn danh tắt được trong Cài đặt",
+        "Login đã park được mã hoá AES-256-GCM; không server giữ login, số liệu ẩn danh tắt được",
         "Dòng lệnh piaz-switch",
         "Giao diện tiếng Việt và tiếng Anh, sáng và tối",
       ],

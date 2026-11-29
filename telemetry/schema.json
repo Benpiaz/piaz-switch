@@ -40,7 +40,7 @@
     "plan": ["free", "pro", "plus", "max-5x", "max-20x", "team", "business", "enterprise", "edu", "ultra", "other"],
     "window": ["5h", "week", "week-model", "month", "pool", "other"],
     "accounts": ["0", "1", "2", "3", "4-5", "6-10", "11+"],
-    "feature": ["usage.open", "activity.open", "diagnostics.open", "webWindow.open", "statusLine.add", "keepFresh.on", "update.install", "telemetry.preview"]
+    "feature": ["usage.open", "activity.open", "diagnostics.open", "webWindow.open", "statusLine.add", "keepFresh.on", "update.install"]
   },
   "events": {
     "install.created": {

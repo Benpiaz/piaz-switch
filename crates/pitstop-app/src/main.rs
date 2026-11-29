@@ -104,10 +104,6 @@ fn main() {
             updates::install_update,
             updates::open_releases,
             links::open_link,
-            telemetry::get_telemetry,
-            telemetry::set_telemetry,
-            telemetry::telemetry_pending,
-            telemetry::forget_telemetry,
             telemetry::telemetry_feature,
         ])
         .setup(move |tauri_app| {

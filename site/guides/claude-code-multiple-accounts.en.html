@@ -35,7 +35,7 @@
   <li>It puts the chosen account's parked login where Claude Code reads it: <code>~/.claude/.credentials.json</code> on Windows or the Keychain item <code>Claude Code-credentials</code> on macOS, plus <code>oauthAccount</code> in <code>~/.claude.json</code> on both.</li>
 </ol>
 <p>Every write is atomic, and a failed switch rolls the live login back. The change takes effect at once: Claude Code sessions that are already open pick up the new account, with no restart and no sign-in.</p>
-<p>Parked logins never leave your computer. They are encrypted with AES-256-GCM in <code>~/.pitstop/vault/</code>, with the key in Windows Credential Manager or the macOS Keychain. No Piaz Switch server holds them, and each login only ever goes to the service that issued it. The anonymous usage statistics the app sends, which Settings turns off, never include an email or a login (<a href="/en/privacy/">what is sent</a>).</p>
+<p>Parked logins never leave your computer. They are encrypted with AES-256-GCM in <code>~/.pitstop/vault/</code>, with the key in Windows Credential Manager or the macOS Keychain. No Piaz Switch server holds them, and each login only ever goes to the service that issued it. The anonymous usage statistics the app sends, which you can turn off, never include an email or a login (<a href="/en/privacy/">what is sent</a>).</p>
 
 <h2>How to add a second Claude Code account</h2>
 <ol>

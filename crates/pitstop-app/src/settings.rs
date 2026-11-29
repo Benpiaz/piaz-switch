@@ -39,8 +39,8 @@ pub struct Settings {
     pub check_updates: bool,
     /// The welcome sheet was seen, or there were accounts before it.
     pub welcomed: bool,
-    /// Anonymous usage statistics: unset is on, `false` is turned off in
-    /// Settings.
+    /// Anonymous usage statistics: unset is on; `false`, written here by
+    /// hand, turns them off. The window has no switch for it.
     pub telemetry: Option<bool>,
 }
 

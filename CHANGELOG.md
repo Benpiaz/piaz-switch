@@ -9,10 +9,10 @@
   renewals, warm-ups and failed reads. Never an email, an account's name, a login
   or what you work on; accounts are numbers that only mean something on your
   computer, times are the hour. Nothing is sent in the first 10 minutes.
-  Settings → Usage Statistics turns them off, shows the events waiting to be sent
-  exactly as they will go, and deletes everything sent from your computer.
-  `PIAZ_SWITCH_TELEMETRY=0`, `DO_NOT_TRACK=1` or a machine policy file turn them
-  off for good. Every event is listed at <https://openvibecode.dev/en/privacy/>.
+  `PIAZ_SWITCH_TELEMETRY=0`, `DO_NOT_TRACK=1`, `"telemetry": false` in
+  `~/.pitstop/app.json` or a machine policy file turn them off, and CI machines
+  send nothing. Every event, and how to see or delete what was sent, is at
+  <https://openvibecode.dev/en/privacy/>.
 
 ### Changed
 - New license, the [Piaz Switch License](LICENSE). Piaz Switch stays free to

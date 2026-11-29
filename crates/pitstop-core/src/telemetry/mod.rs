@@ -1,9 +1,9 @@
-//! Anonymous usage statistics: on unless turned off in Settings (or by the
-//! environment, a machine policy or the build), never tied to an account,
-//! and only what `telemetry/schema.json` lists.
+//! Anonymous usage statistics: on unless turned off (by the setting in
+//! `app.json`, the environment, a machine policy or the build), never tied
+//! to an account, and only what `telemetry/schema.json` lists.
 //!
 //! The app makes events ([`make`]), keeps them in a queue on this computer
-//! ([`enqueue`]) that Settings can show, and sends them in batches
+//! ([`enqueue`]), and sends them in batches
 //! ([`take_batch`], then [`settle`] with what came of it). See
 //! `telemetry/README.md`.
 
@@ -123,8 +123,8 @@ pub fn make(
 }
 
 /// Queue events, only while statistics are on. The caller holds its lock
-/// and reads `standing` under it, so a switch turned off just before is
-/// seen. The first time, the ID is made and `install.created` goes first;
+/// and reads `standing` under it, so statistics turned off just before
+/// are seen. The first time, the ID is made and `install.created` goes first;
 /// nothing is sent for [`FIRST_SEND_DELAY`]. Returns how many were queued.
 pub fn record(
     host: &dyn Host,
@@ -141,10 +141,8 @@ pub fn record(
     };
     let mut made = Vec::new();
     if new_id {
-        // A new ID starts clean: anything left waiting belonged to another,
-        // and it has sent nothing yet.
+        // A new ID starts clean: anything left waiting belonged to another.
         let _ = store::save_queue(host, &[]);
-        store::forget_sent(host);
         let mut state = store::load_state(host);
         state.first_send_at = Some(now + FIRST_SEND_DELAY);
         if store::save_state(host, &state).is_err() {
@@ -256,7 +254,6 @@ pub fn settle(host: &dyn Host, batch: &Batch, delivery: &Delivery, now: i64, ran
                 Delivery::Accepted => {
                     state.last_sent_at = Some(now);
                     state.last_error = None;
-                    store::mark_sent(host);
                 }
                 Delivery::Rejected(status) => state.last_error = Some(format!("rejected{status}")),
                 _ => {}
@@ -567,26 +564,5 @@ mod tests {
         assert_eq!(queue.len(), 2, "the old ID's events were dropped");
         assert_eq!(queue[0]["event"], "install.created");
         assert!(take_batch(&host, later + FIRST_SEND_DELAY - 1).is_none());
-    }
-
-    #[test]
-    fn a_batch_the_server_took_marks_that_there_is_something_to_delete() {
-        let host = FakeHost::new();
-        let now = 1_800_000_000;
-        record(&host, &on(), &envelope(), &feature_event(), now);
-        assert!(!store::ever_sent(&host));
-        let batch = take_batch(&host, now + FIRST_SEND_DELAY).unwrap();
-        settle(
-            &host,
-            &batch,
-            &Delivery::Accepted,
-            now + FIRST_SEND_DELAY,
-            0.5,
-        );
-        assert!(store::ever_sent(&host));
-        turn_off(&host);
-        assert!(store::ever_sent(&host), "turning off keeps it");
-        store::clear(&host, false);
-        assert!(!store::ever_sent(&host), "deleting clears it");
     }
 }
