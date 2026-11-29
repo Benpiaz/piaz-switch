@@ -88,7 +88,11 @@ other path is a static page as before.
 | `GET /api/telemetry/v1/admin?days=1\|7\|30\|90&channel=release\|dev` | The dashboard's numbers, with `Authorization: Bearer <ADMIN_TOKEN>`. Totals over installs only. |
 
 Events are stored in the D1 database `piaz-switch-telemetry`
-(`site/worker/migrations/`). No IP address, header or user agent is read or stored.
+(`site/worker/migrations/`). No IP address, header or user agent is stored; the address is only the key
+Cloudflare's per-minute rate limit counts requests under: 20 batches, 5 deletes
+and 30 dashboard reads a minute per address (`ratelimits` in
+`site/wrangler.jsonc`). Past it the answer is `429`, and the app keeps its batch
+and tries again later.
 A daily cron deletes events older than 180 days.
 
 - New migration: `cd site && npx wrangler d1 migrations apply piaz-switch-telemetry --remote`.

@@ -24,7 +24,7 @@
 <!-- @telemetry-events -->
 
 <h2>Where they go and how long they are kept</h2>
-<p>Statistics are sent to <code>https://openvibecode.dev/api/telemetry</code>, this site's own Cloudflare Worker, and stored in a Cloudflare D1 database. No IP address, header or user agent is stored with them. Cloudflare, which runs the site, may keep request addresses in its own logs as any web host does. Events are deleted after 180 days. Ben looks at totals over many installs, never at one install, and may publish such totals.</p>
+<p>Statistics are sent to <code>https://openvibecode.dev/api/telemetry</code>, this site's own Cloudflare Worker, and stored in a Cloudflare D1 database. No IP address, header or user agent is stored with them. Cloudflare, which runs the site, may keep request addresses in its own logs as any web host does, and counts each address's requests over a minute to stop floods, keeping that count no longer. Events are deleted after 180 days. Ben looks at totals over many installs, never at one install, and may publish such totals.</p>
 
 <h2>See, stop or delete them</h2>
 <p>The app has no switch for statistics. Any one of the ways below turns them off, and nothing turns them back on while one of them says off.</p>

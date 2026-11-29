@@ -113,8 +113,10 @@ export async function summary(db, days, now = Date.now(), channel = "release") {
   return { days, since, channel, generatedAt: new Date(now).toISOString(), totals, daily, setup, switches, autoAt, resets, peaks, hits, hitHours, snapshots, failures, accounts, features };
 }
 
-/** The dashboard page: it asks for the token once per tab, then draws the numbers. */
-export function page() {
+/** The dashboard page: it asks for the token, keeps it only in the page's own
+ * memory (never in storage another page of this site could read), then draws
+ * the numbers. `nonce` lets its script run under the page's CSP. */
+export function page(nonce = "") {
   return `<!doctype html>
 <html lang="vi">
 <head>
@@ -155,8 +157,8 @@ button { background:var(--accent); color:#fff; border:0; cursor:pointer; }
 <main>
   <section id="login" class="card" hidden>
     <h2>Số liệu Piaz Switch</h2>
-    <p class="note">Nhập ADMIN_TOKEN (chỉ giữ trong tab này).</p>
-    <form id="login-form"><input id="token" type="password" autocomplete="off" placeholder="ADMIN_TOKEN"><button>Xem</button></form>
+    <p class="note">Nhập ADMIN_TOKEN. Trang không lưu nó lại: tải lại trang là phải nhập lại (trình duyệt có thể nhớ giúp như một mật khẩu).</p>
+    <form id="login-form"><input type="text" name="username" value="admin" autocomplete="username" hidden><input id="token" name="password" type="password" autocomplete="current-password" placeholder="ADMIN_TOKEN"><button>Xem</button></form>
   </section>
   <div id="board" hidden>
     <header>
@@ -170,11 +172,13 @@ button { background:var(--accent); color:#fff; border:0; cursor:pointer; }
     <div id="content"></div>
   </div>
 </main>
-<script>
+<script nonce="${nonce}">
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const fmt = (n) => (n === null || n === undefined ? "–" : typeof n === "number" ? n.toLocaleString("vi-VN") : esc(n));
-let token = sessionStorage.getItem("token") || "";
+let token = "";
+// Older versions of this page kept it in sessionStorage; take it out.
+try { sessionStorage.removeItem("token"); } catch {}
 
 function table(rows, columns, empty = "Chưa có dữ liệu") {
   if (!rows || !rows.length) return '<p class="empty">' + empty + "</p>";
@@ -233,8 +237,8 @@ async function load() {
   draw(await res.json());
 }
 function show() { $("login").hidden = Boolean(token); $("board").hidden = !token; if (token) load(); }
-function logout() { token = ""; sessionStorage.removeItem("token"); show(); }
-$("login-form").addEventListener("submit", (e) => { e.preventDefault(); token = $("token").value.trim(); sessionStorage.setItem("token", token); show(); });
+function logout() { token = ""; show(); }
+$("login-form").addEventListener("submit", (e) => { e.preventDefault(); token = $("token").value.trim(); show(); });
 $("days").addEventListener("change", load);
 $("channel").addEventListener("change", load);
 $("logout").addEventListener("click", logout);

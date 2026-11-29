@@ -36,6 +36,14 @@
       "migrations_dir": "worker/migrations"
     }
   ],
+  // Requests per address per minute (per Cloudflare location; counted in
+  // memory, never stored). The app sends a batch every 5 minutes, and on a
+  // 429 keeps it and tries again later.
+  "ratelimits": [
+    { "name": "SEND_LIMIT", "namespace_id": "47101", "simple": { "limit": 20, "period": 60 } },
+    { "name": "DELETE_LIMIT", "namespace_id": "47102", "simple": { "limit": 5, "period": 60 } },
+    { "name": "ADMIN_LIMIT", "namespace_id": "47103", "simple": { "limit": 30, "period": 60 } }
+  ],
   // The daily sweep of statistics older than 180 days.
   "triggers": { "crons": ["17 3 * * *"] },
   "routes": [{ "pattern": "openvibecode.dev", "custom_domain": true }]

@@ -24,7 +24,7 @@
 <!-- @telemetry-events -->
 
 <h2>Gửi tới đâu và giữ bao lâu</h2>
-<p>Số liệu được gửi tới <code>https://openvibecode.dev/api/telemetry</code>, Cloudflare Worker của chính trang này, và lưu trong một database Cloudflare D1. Không lưu kèm địa chỉ IP, header hay user agent. Cloudflare, nơi chạy trang này, có thể giữ địa chỉ của request trong log riêng của họ như mọi nhà cung cấp hosting. Sự kiện bị xoá sau 180 ngày. Ben chỉ xem số tổng của nhiều bản cài, không bao giờ xem riêng một bản cài, và có thể công bố các số tổng đó.</p>
+<p>Số liệu được gửi tới <code>https://openvibecode.dev/api/telemetry</code>, Cloudflare Worker của chính trang này, và lưu trong một database Cloudflare D1. Không lưu kèm địa chỉ IP, header hay user agent. Cloudflare, nơi chạy trang này, có thể giữ địa chỉ của request trong log riêng của họ như mọi nhà cung cấp hosting, và đếm số request mỗi địa chỉ gửi trong một phút để chặn việc gửi dồn dập, chỉ giữ con số đó trong phút ấy. Sự kiện bị xoá sau 180 ngày. Ben chỉ xem số tổng của nhiều bản cài, không bao giờ xem riêng một bản cài, và có thể công bố các số tổng đó.</p>
 
 <h2>Xem, tắt hoặc xoá</h2>
 <p>Trong app không có công tắc cho số liệu. Bạn tắt nó bằng một trong các cách dưới đây; cách nào cũng được, và không gì bật lại được khi một cách đang tắt.</p>

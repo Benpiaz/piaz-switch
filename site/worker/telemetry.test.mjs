@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 import schema from "../../telemetry/schema.json" with { type: "json" };
-import { DAILY_CAP, fieldsOf, fits, handle, installKey, refusal, sweep } from "./telemetry.js";
+import { DAILY_CAP, fieldsOf, fits, handle, installKey, refusal, sweep, withinLimit } from "./telemetry.js";
 import { summary } from "./admin.js";
 
 /** The part of D1's API the Worker uses, over node:sqlite. */
@@ -210,6 +210,74 @@ test("the dashboard's numbers need the token and count over installs", async () 
   assert.equal(page.status, 200);
   assert.match(page.headers.get("content-type"), /text\/html/);
   assert.equal(page.headers.get("x-robots-tag"), "noindex");
+});
+
+test("the dashboard page runs only its own script and never stores the token", async () => {
+  const page = await handle(new Request("https://openvibecode.dev/api/telemetry/admin"), env(d1()));
+  const csp = page.headers.get("content-security-policy");
+  const html = await page.text();
+  const nonce = /script-src 'nonce-([^']+)'/.exec(csp)[1];
+  assert.ok(nonce.length >= 16);
+  assert.ok(html.includes(`<script nonce="${nonce}">`));
+  assert.equal(html.match(/<script/g).length, 1, "one script, the page's own");
+  for (const part of ["default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "form-action 'none'", "base-uri 'none'"]) assert.ok(csp.includes(part), part);
+  assert.equal(page.headers.get("x-frame-options"), "DENY");
+  assert.equal(page.headers.get("x-content-type-options"), "nosniff");
+  assert.ok(!/sessionStorage\.setItem|localStorage/.test(html), "the token stays in the page's memory");
+  const again = await handle(new Request("https://openvibecode.dev/api/telemetry/admin"), env(d1()));
+  assert.notEqual(/nonce-([^']+)/.exec(again.headers.get("content-security-policy"))[1], nonce, "a new nonce each time");
+});
+
+test("each route is rate limited per address, and a missing or failing limiter lets requests through", async () => {
+  const counts = new Map();
+  const limiter = (limit) => ({
+    async limit({ key }) {
+      counts.set(key, (counts.get(key) || 0) + 1);
+      return { success: counts.get(key) <= limit };
+    },
+  });
+  const db = d1();
+  const limited = { ...env(db), SEND_LIMIT: limiter(2), DELETE_LIMIT: limiter(5), ADMIN_LIMIT: limiter(5) };
+  const send = async (address) =>
+    handle(
+      new Request("https://openvibecode.dev/api/telemetry/v1/events", {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": address },
+        body: JSON.stringify(await batch([example("feature.used")])),
+      }),
+      limited,
+    );
+  assert.equal((await send("203.0.113.7")).status, 200);
+  assert.equal((await send("203.0.113.7")).status, 200);
+  const over = await send("203.0.113.7");
+  assert.equal(over.status, 429);
+  assert.equal(over.headers.get("retry-after"), "60");
+  assert.equal((await send("198.51.100.9")).status, 200, "another address has its own count");
+  const columns = db.raw.prepare("SELECT * FROM events").all().flatMap((r) => Object.values(r));
+  assert.ok(!columns.some((v) => String(v).includes("203.0.113.7")), "the address is not stored");
+
+  const request = (address) => new Request("https://x/", { headers: address ? { "cf-connecting-ip": address } : {} });
+  assert.equal(await withinLimit(undefined, request("203.0.113.7")), true);
+  assert.equal(await withinLimit(limiter(0), request(null)), true);
+  assert.equal(await withinLimit({ limit: async () => { throw new Error("down"); } }, request("203.0.113.7")), true);
+});
+
+test("a body past the cap is cut off while it streams in", async () => {
+  const chunk = new TextEncoder().encode("x".repeat(64 * 1024));
+  let pulled = 0;
+  const body = new ReadableStream({
+    pull(controller) {
+      pulled += 1;
+      controller.enqueue(chunk);
+      if (pulled > 100) controller.close();
+    },
+  });
+  const res = await handle(
+    new Request("https://openvibecode.dev/api/telemetry/v1/events", { method: "POST", body, duplex: "half" }),
+    env(d1()),
+  );
+  assert.equal(res.status, 413);
+  assert.ok(pulled <= 6, `stopped after ${pulled} chunks`);
 });
 
 test("the dashboard leaves out dev builds unless asked", async () => {

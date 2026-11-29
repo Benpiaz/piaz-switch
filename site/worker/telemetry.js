@@ -4,7 +4,8 @@
 //
 // What a batch may hold is telemetry/schema.json, the same file the app
 // compiles in: an unknown event, an unknown field or a value out of range
-// is refused. No IP address, header or user agent is read or stored.
+// is refused. No IP address, header or user agent is stored: the address is
+// only the key Cloudflare's rate limiter counts a minute's requests under.
 
 import schema from "../../telemetry/schema.json" with { type: "json" };
 import { summary } from "./admin.js";
@@ -16,6 +17,9 @@ const DAY = 86_400_000;
 export const DAILY_CAP = 5000;
 /** Days events are kept. */
 export const KEEP_DAYS = 180;
+
+/** The rate limiters (wrangler.jsonc `ratelimits`) each route counts against. */
+const LIMITERS = { "/v1/events": "SEND_LIMIT", "/v1/delete": "DELETE_LIMIT", "/v1/admin": "ADMIN_LIMIT" };
 
 const formats = Object.fromEntries(Object.entries(schema.formats).map(([name, pattern]) => [name, new RegExp(pattern)]));
 
@@ -87,19 +91,61 @@ export async function installKey(id) {
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers },
   });
 }
 
+/** The body as text, or null past MAX_BODY bytes: read a chunk at a time, so a
+ * body with no length (or a false one) is cut off there, not held whole. */
+async function readText(request) {
+  if (Number(request.headers.get("content-length") || 0) > MAX_BODY) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 async function readJson(request) {
-  const length = Number(request.headers.get("content-length") || 0);
-  if (length > MAX_BODY) return { status: 413 };
-  const text = await request.text();
-  if (text.length > MAX_BODY) return { status: 413 };
+  const text = await readText(request);
+  if (text === null) return { status: 413 };
   try {
     return { body: JSON.parse(text) };
   } catch {
     return { status: 400 };
+  }
+}
+
+/** Whether this request's address is within its route's rate limit. Counted by
+ * Cloudflare per location, a minute at a time; nothing about it is stored. The
+ * count is loose (each machine checks a cached count), so it stops floods, not
+ * the odd request over. With no limiter (tests, a local run) or no address, or
+ * if the limiter fails, it is. */
+export async function withinLimit(limiter, request) {
+  const address = request.headers.get("cf-connecting-ip");
+  if (!limiter || !address) return true;
+  try {
+    return (await limiter.limit({ key: address })).success !== false;
+  } catch (error) {
+    // Only the kind of failure, never the address.
+    console.log("rate limit error", error && error.name, error && error.message);
+    return true;
   }
 }
 
@@ -207,13 +253,28 @@ export async function handle(request, env) {
   const db = env.TELEMETRY_DB;
   if (!db) return json({ error: "not_configured" }, 503);
   try {
+    if (Object.hasOwn(LIMITERS, path) && !(await withinLimit(env[LIMITERS[path]], request))) {
+      // The app keeps its queue and tries again later, waiting longer each time.
+      return json({ error: "too_many_requests" }, 429, { "retry-after": "60" });
+    }
     if (request.method === "POST" && path === "/v1/events") return await receive(request, db);
     if (request.method === "POST" && path === "/v1/delete") return await forget(request, db);
     if (request.method === "GET" && path === "/v1/admin") return await admin(request, env);
     if (request.method === "GET" && (path === "/admin" || path === "/admin/")) {
       const { page } = await import("./admin.js");
-      return new Response(page(), {
-        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "referrer-policy": "no-referrer" },
+      // Only the page's own script runs (its nonce), it talks only to this
+      // site, and no other page can frame it.
+      const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+      return new Response(page(nonce), {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "x-robots-tag": "noindex",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
+        },
       });
     }
     return json({ error: "not_found" }, 404);
