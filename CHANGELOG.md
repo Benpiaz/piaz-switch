@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
 ### Added
 - Anonymous usage statistics, **on by default**, to see how Piaz Switch is used. Counts only: how
   many accounts each tool has (as a range), how full each limit gets (to the
