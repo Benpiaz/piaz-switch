@@ -5,8 +5,10 @@
 
 use std::collections::HashSet;
 
+use pitstop_core::claude_live;
 use pitstop_core::engine::AccountUsage;
-use pitstop_core::usage::UsageReport;
+use pitstop_core::usage::{Usage, UsageReport};
+use pitstop_core::ProviderId;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{AccountView, Suggestion, ToolView, UsageView, WindowView};
@@ -153,6 +155,65 @@ pub fn keep_last_good(old: &[AccountUsage], new: Vec<AccountUsage>) -> (Vec<Acco
     (usage, kept)
 }
 
+/// Whether this read of Claude Code's account `in_use` failed (turned away,
+/// offline) or found its token lapsed, so that Claude Code's own figures may
+/// stand in (see [`with_live_limits`]).
+pub fn live_wanted(read: &[AccountUsage], in_use: Option<&str>) -> bool {
+    read.iter().any(|r| {
+        r.provider == ProviderId::ClaudeCode
+            && Some(r.name.as_str()) == in_use
+            && matches!(r.report, UsageReport::Failed(_) | UsageReport::Expired)
+    })
+}
+
+/// Claude Code's own figures for its account in use (see
+/// `pitstop_core::claude_live`), once a read of that account failed
+/// (`wanted`, see [`live_wanted`]): its five-hour and weekly limits as Claude
+/// Code last reported them stand in, each over the one of a reading kept
+/// from before only where it says more (a later period, or more used in the
+/// same one). Gives back when the readings shown are from: figures standing
+/// in for no reading at all date them back to when they came.
+pub fn with_live_limits(
+    usage: &mut [AccountUsage],
+    wanted: bool,
+    in_use: Option<&str>,
+    live: Option<&claude_live::Reading>,
+    updated_at: Option<i64>,
+) -> Option<i64> {
+    let Some(live) = live.filter(|l| wanted && Some(l.account.as_str()) == in_use) else {
+        return updated_at;
+    };
+    let Some(entry) = usage
+        .iter_mut()
+        .find(|u| u.provider == ProviderId::ClaudeCode && u.name == live.account)
+    else {
+        return updated_at;
+    };
+    match &mut entry.report {
+        UsageReport::Ok(kept) => {
+            for limit in &live.limits {
+                match kept.windows.iter_mut().find(|w| w.label == limit.label) {
+                    Some(w) if limit.beats(w.percent, w.resets_at) => {
+                        w.percent = limit.percent;
+                        w.resets_at = limit.resets_at;
+                        w.idle = false;
+                    }
+                    Some(_) => {}
+                    None => kept.windows.push(limit.window()),
+                }
+            }
+            updated_at
+        }
+        _ => {
+            entry.report = UsageReport::Ok(Usage {
+                windows: live.limits.iter().map(claude_live::Limit::window).collect(),
+                ..Usage::default()
+            });
+            Some(updated_at.map_or(live.saved_at, |at| at.min(live.saved_at)))
+        }
+    }
+}
+
 /// A five-hour period, in seconds.
 pub const PERIOD: i64 = 5 * 3600;
 /// A period starts at the start of the ten minutes its first request fell in.
@@ -294,7 +355,7 @@ pub fn warm_standing(
     now: i64,
 ) -> WarmStanding {
     let windows = match &account.usage {
-        Some(UsageView::Ok { windows }) => Some(windows),
+        Some(UsageView::Ok { windows, .. }) => Some(windows),
         // The reading of the account in use is made with Claude Code's own
         // login, which Claude Code renews when it runs.
         Some(UsageView::Expired) if account.in_use => return WarmStanding::Renewing,
@@ -739,7 +800,7 @@ pub fn chosen_by_hand(log: &[pitstop_core::activity::Entry], tool: &ToolView, no
 
 fn windows_of(account: &AccountView) -> Option<&[WindowView]> {
     match &account.usage {
-        Some(UsageView::Ok { windows }) => Some(windows),
+        Some(UsageView::Ok { windows, .. }) => Some(windows),
         _ => None,
     }
 }
@@ -862,6 +923,35 @@ pub fn near_notices(
                 to,
             })
         })
+        .collect()
+}
+
+/// Notices about a limit with no reset time to forget (a prepaid balance:
+/// its keys end in `|0`, the same every time it runs out): those whose limit
+/// now reads below the share they were posted at, 100% for a run-out and
+/// `threshold` for a near one, so running out again is news again. A limit
+/// that resets has its reset in its keys instead.
+pub fn refilled(tools: &[ToolView], keys: &HashSet<String>, threshold: u8) -> Vec<String> {
+    keys.iter()
+        .filter(|key| {
+            let parts: Vec<&str> = key.split('|').collect();
+            let (fields, share) = match parts.as_slice() {
+                ["near", rest @ ..] => (rest, f64::from(threshold)),
+                rest => (rest, 100.0),
+            };
+            let [provider, name, window, "0"] = fields else {
+                return false;
+            };
+            tools
+                .iter()
+                .filter(|t| t.id == *provider)
+                .flat_map(|t| &t.accounts)
+                .filter(|a| a.name == *name)
+                .filter_map(windows_of)
+                .flatten()
+                .any(|w| w.label == *window && w.resets_at.is_none() && w.percent < share)
+        })
+        .cloned()
         .collect()
 }
 
@@ -1023,6 +1113,133 @@ mod tests {
     }
 
     #[test]
+    fn a_balance_topped_up_since_it_ran_out_may_be_notified_again() {
+        let balance = |percent: f64| WindowView {
+            label: "balance".into(),
+            percent,
+            resets_at: None,
+            length_secs: None,
+            quiet: false,
+            idle: false,
+        };
+        let key = |p: &str| format!("{p}|main|balance|0");
+        let keys: HashSet<String> = [
+            key("deepseek"),
+            format!("near|{}", key("deepseek")),
+            // A limit that resets keeps its own key.
+            "deepseek|main|week|1800000000".to_string(),
+            "signin|deepseek|main".to_string(),
+        ]
+        .into();
+        let tool = |percent: f64| ToolView {
+            id: "deepseek",
+            accounts: vec![account(
+                "main",
+                true,
+                Some(UsageView::Ok {
+                    windows: vec![balance(percent)],
+                    balance: None,
+                }),
+            )],
+            ..claude(Vec::new())
+        };
+        assert!(refilled(&[tool(100.0)], &keys, 90).is_empty());
+        let mut forgotten = refilled(&[tool(0.0)], &keys, 90);
+        forgotten.sort();
+        assert_eq!(
+            forgotten,
+            [key("deepseek"), format!("near|{}", key("deepseek"))]
+        );
+    }
+
+    #[test]
+    fn claude_codes_own_figures_stand_in_for_a_failed_read_of_the_account_in_use() {
+        use pitstop_core::claude_live::{Limit, Reading};
+        use pitstop_core::usage::{Usage, UsageReport, Window};
+        let read = |name: &str, report: UsageReport| AccountUsage {
+            provider: ProviderId::ClaudeCode,
+            name: name.into(),
+            report,
+        };
+        let window = |label: &str, percent: f64| Window {
+            label: label.into(),
+            percent,
+            resets_at: Some(NOW + 3600),
+            length_secs: Some(PERIOD),
+            quiet: false,
+            idle: false,
+        };
+        let kept = UsageReport::Ok(Usage {
+            windows: vec![
+                window("5h", 40.0),
+                window("week", 20.0),
+                window("week Opus", 5.0),
+            ],
+            ..Usage::default()
+        });
+        let failed = || UsageReport::Failed(pitstop_core::usage::RATE_LIMITED.into());
+        let limit = |label: &str, percent: f64, resets_in: i64| Limit {
+            label: label.into(),
+            percent,
+            resets_at: Some(NOW + resets_in),
+        };
+        let live = Reading {
+            account: "ben1".into(),
+            saved_at: NOW - 60,
+            limits: vec![limit("5h", 88.0, 3600), limit("week", 31.0, 86_400)],
+        };
+        let this_read = vec![read("ben1", failed()), read("ben2", kept.clone())];
+        assert!(live_wanted(&this_read, Some("ben1")));
+        assert!(!live_wanted(&this_read, Some("ben2")));
+
+        // Over a reading kept from before them: the two limits change, the
+        // per-model one stays, and so does the time of the read.
+        let mut usage = vec![read("ben1", kept.clone()), read("ben2", kept.clone())];
+        let at = with_live_limits(&mut usage, true, Some("ben1"), Some(&live), Some(NOW - 600));
+        assert_eq!(at, Some(NOW - 600));
+        let UsageReport::Ok(shown) = &usage[0].report else {
+            panic!("read");
+        };
+        let percents: Vec<_> = shown
+            .windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.percent))
+            .collect();
+        assert_eq!(percents, [("5h", 88.0), ("week", 31.0), ("week Opus", 5.0)]);
+        assert_eq!(shown.windows[1].resets_at, Some(NOW + 86_400));
+        assert_eq!(usage[1].report, kept, "another account is left alone");
+
+        // A kept reading that says more wins, limit by limit, whatever the
+        // time of the read: more used in the same five hours stays.
+        let ahead = Reading {
+            limits: vec![limit("5h", 30.0, 3600), limit("week", 31.0, 86_400)],
+            ..live.clone()
+        };
+        let mut usage = vec![read("ben1", kept.clone())];
+        with_live_limits(&mut usage, true, Some("ben1"), Some(&ahead), Some(NOW - 30));
+        let UsageReport::Ok(shown) = &usage[0].report else {
+            panic!("read");
+        };
+        assert_eq!(
+            (shown.windows[0].percent, shown.windows[1].percent),
+            (40.0, 31.0)
+        );
+
+        // Nothing kept: they are the reading, dated from when they came.
+        let mut usage = vec![read("ben1", failed())];
+        let at = with_live_limits(&mut usage, true, Some("ben1"), Some(&live), Some(NOW));
+        assert_eq!(at, Some(NOW - 60));
+        assert!(matches!(&usage[0].report, UsageReport::Ok(u) if u.windows.len() == 2));
+
+        // Not for an account switched away from, nor when the read worked.
+        let mut usage = vec![read("ben1", failed())];
+        with_live_limits(&mut usage, true, Some("ben2"), Some(&live), Some(NOW));
+        assert_eq!(usage[0].report, failed());
+        with_live_limits(&mut usage, false, Some("ben1"), Some(&live), Some(NOW));
+        assert_eq!(usage[0].report, failed());
+    }
+
+    #[test]
     fn a_failed_read_keeps_the_last_reading_that_worked() {
         use pitstop_core::usage::{Usage, UsageReport};
         use pitstop_core::ProviderId;
@@ -1077,7 +1294,10 @@ mod tests {
     }
 
     fn ok(windows: Vec<WindowView>) -> Option<UsageView> {
-        Some(UsageView::Ok { windows })
+        Some(UsageView::Ok {
+            windows,
+            balance: None,
+        })
     }
 
     fn claude(accounts: Vec<AccountView>) -> ToolView {

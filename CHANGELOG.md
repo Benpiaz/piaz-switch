@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+### Added
+- **DeepSeek keys** (as OpenCode keeps them, in its `opencode.db`). Each key shows its
+  balance; one with no money left counts as used up, so you're told and offered
+  another key. A key is known by a hash of it and shown by its last four characters.
+  OpenCode reads the key when a session starts, so a switch is for the sessions that
+  start after it. Add a key in OpenCode, then name it in Piaz Switch.
+- **Grok accounts** (Grok Build, xAI's coding agent, `~/.grok/auth.json`), with the
+  weekly pool its own `/usage` reads. Sign in with `grok login`, then name the
+  account in Piaz Switch; new Grok sessions use the account switched to.
+- With Piaz Switch as Claude Code's status line (Settings → Command line), the 5-hour
+  and weekly limits Claude Code reports there are kept, and stand in when Anthropic
+  turns a read of the account in use away. They count only when their weekly reset
+  is that account's own, so a session still on an account switched away from can't
+  pass its figures off as another's, and an older session never takes back what a
+  newer one reported. The time shown at the top stays that of the last full read.
+
+Thanks to huynhductai200801, whose pull requests #6 and #7 these come from.
+
+### Changed
+- Dependency updates (ureq 3.5, rusqlite 0.43, tauri 2.12.5 and others).
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

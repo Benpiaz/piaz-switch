@@ -13,6 +13,8 @@ pub struct FakeHost {
     keychain: RefCell<BTreeMap<String, String>>,
     keystore: RefCell<BTreeMap<String, String>>,
     fail_writes: RefCell<BTreeMap<PathBuf, u32>>,
+    /// The DeepSeek key OpenCode holds.
+    deepseek: RefCell<Option<String>>,
     /// Editors' `state.vscdb` tables, by database path.
     vscdbs: RefCell<BTreeMap<PathBuf, BTreeMap<String, String>>>,
     /// Editors open now.
@@ -77,6 +79,14 @@ impl FakeHost {
     /// Everything an editor's database holds.
     pub fn vscdb(&self, db: &Path) -> Option<BTreeMap<String, String>> {
         self.vscdbs.borrow().get(db).cloned()
+    }
+
+    pub fn put_deepseek(&self, value: &str) {
+        *self.deepseek.borrow_mut() = Some(value.to_owned());
+    }
+
+    pub fn deepseek(&self) -> Option<String> {
+        self.deepseek.borrow().clone()
     }
 
     pub fn delete_keystore_entry(&self, name: &str) {
@@ -177,6 +187,22 @@ impl Host for FakeHost {
 
     fn keychain_delete(&self, service: &str) -> Result<()> {
         self.keychain.borrow_mut().remove(service);
+        Ok(())
+    }
+
+    fn deepseek_get(&self) -> Result<Option<String>> {
+        Ok(self.deepseek.borrow().clone())
+    }
+
+    /// Like OpenCode's database, it takes a key only where it holds one.
+    fn deepseek_set(&self, value: &str) -> Result<()> {
+        let mut held = self.deepseek.borrow_mut();
+        if held.is_none() {
+            return Err(crate::error::Error::InvalidData(
+                "OpenCode holds no deepseek key".into(),
+            ));
+        }
+        *held = Some(value.to_owned());
         Ok(())
     }
 

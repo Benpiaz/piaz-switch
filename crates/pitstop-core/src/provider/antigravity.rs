@@ -148,6 +148,7 @@ pub fn quota(blob: &[u8]) -> Option<Usage> {
     }
     Some(Usage {
         windows,
+        balance: None,
         plan: None,
     })
 }

@@ -195,7 +195,7 @@ fn seen_of(snapshot: &Snapshot) -> (Vec<quota::Seen>, Vec<(&'static str, ReadFai
     for tool in &snapshot.tools {
         for account in &tool.accounts {
             match &account.usage {
-                Some(UsageView::Ok { windows }) => seen.push(quota::Seen {
+                Some(UsageView::Ok { windows, .. }) => seen.push(quota::Seen {
                     provider: tool.id.to_owned(),
                     account: account.name.clone(),
                     plan: account.plan.clone(),

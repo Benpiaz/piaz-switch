@@ -360,11 +360,18 @@ fn start_read(app: &AppHandle) {
         // However the read ends, the next one may start.
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| renew_parked(&app)));
         let read_now = std::panic::catch_unwind(|| engine().usage(&Http::new()));
+        // Claude Code's own figures, for a read of its account in use that
+        // failed: looked up before the state is locked.
+        let mut live = None;
         if let Ok(Ok(read)) = &read_now {
             // Recording a plan the read names is a change like any other.
             let state = app.state::<AppState>();
             let _op = state.ops.lock();
             engine().record_plans(read);
+            let in_use = in_use_name(ProviderId::ClaudeCode);
+            if duty::live_wanted(read, in_use.as_deref()) {
+                live = pitstop_core::claude_live::load(&host(), now()).map(|r| (in_use, r));
+            }
         }
         let plan = {
             let state = app.state::<AppState>();
@@ -373,8 +380,21 @@ fn start_read(app: &AppHandle) {
             };
             if let Ok(Ok(usage)) = read_now {
                 let usage = inner.renewals.mark_refused(usage);
-                let (usage, updated_at) =
+                let wanted = live
+                    .as_ref()
+                    .is_some_and(|(in_use, _)| duty::live_wanted(&usage, in_use.as_deref()));
+                let (mut usage, updated_at) =
                     duty::merge_read(&inner.usage, inner.updated_at, usage, now());
+                let updated_at = match &live {
+                    Some((in_use, reading)) => duty::with_live_limits(
+                        &mut usage,
+                        wanted,
+                        in_use.as_deref(),
+                        Some(reading),
+                        updated_at,
+                    ),
+                    None => updated_at,
+                };
                 inner.usage = usage;
                 inner.updated_at = updated_at;
             }
@@ -633,7 +653,10 @@ fn notices(
 
     // A refused login is news whatever else is chosen: until it is signed
     // in again, the account can't be switched to.
-    let (refused, mended) = duty::sign_in_notices(&snapshot.tools, &notified);
+    let (refused, mut mended) = duty::sign_in_notices(&snapshot.tools, &notified);
+    // A balance topped up since it ran out may run out again.
+    let refilled = duty::refilled(&snapshot.tools, &sent, settings.auto_switch_at);
+    mended.extend(refilled.iter().cloned());
     for (provider, name) in refused {
         let Ok(pid) = ProviderId::parse(provider) else {
             continue;
@@ -661,6 +684,9 @@ fn notices(
         };
         for post in &posts {
             auto.sent.insert(post.key.clone());
+        }
+        for key in &refilled {
+            auto.sent.remove(key);
         }
         let notified = auto.notified(host, at);
         for key in &mended {

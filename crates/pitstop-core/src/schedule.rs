@@ -466,6 +466,18 @@ mod tests {
     struct NoNetwork;
 
     impl UsageApi for NoNetwork {
+        fn deepseek(
+            &self,
+            _: &str,
+        ) -> std::result::Result<serde_json::Value, crate::usage::FetchError> {
+            unreachable!()
+        }
+        fn grok(
+            &self,
+            _: &str,
+        ) -> std::result::Result<serde_json::Value, crate::usage::FetchError> {
+            unreachable!()
+        }
         fn claude(
             &self,
             _: &str,

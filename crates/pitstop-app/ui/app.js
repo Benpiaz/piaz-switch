@@ -234,7 +234,7 @@ function copyButton(text, label, key) {
 /** `5h` as a row label; with `long`, as a sentence says it (`5-hour`). */
 function windowName(label, long) {
   const [head, ...rest] = label.split(" ");
-  const names = { "5h": "window5h", week: "windowWeek", month: "windowMonth" };
+  const names = { "5h": "window5h", week: "windowWeek", month: "windowMonth", balance: "windowBalance" };
   const name = names[head] ? t(names[head] + (long ? "Long" : "")) : head;
   return [name, ...rest].join(" ");
 }
@@ -702,9 +702,12 @@ function sideOf(tool, account) {
 /** One line per limit: name, bar with the even-pace tick, figure, timing. */
 function metersOf(tool, account, moves) {
   const windows = shownWindows(account.usage);
-  if (!windows.length) return null;
+  const usage = account.usage;
+  const prepaid = usage && usage.status === "ok" && usage.windows.find((w) => w.label === BALANCE);
+  if (!windows.length && !prepaid) return null;
   const now = nowSecs();
   const grid = h("div", { class: "meters" });
+  if (prepaid) balanceLine(grid, usage.balance, prepaid.percent >= 100);
   for (const w of windows) {
     // Past its reset a limit has started afresh, before the next read says so.
     const fresh = Boolean(w.resetsAt && w.resetsAt <= now);
@@ -727,10 +730,33 @@ function metersOf(tool, account, moves) {
   return grid;
 }
 
+/** The limit a prepaid balance (DeepSeek) stands in as, for switching: it
+ * is shown as money, never as a bar. */
+const BALANCE = "balance";
+
+/** Money left on a prepaid account, in the meters' columns: the amount in
+ * the figure's place, and a note once there is none to spend. */
+function balanceLine(grid, balance, out) {
+  let amount = "—";
+  if (balance) {
+    try {
+      amount = new Intl.NumberFormat(LANG === "vi" ? "vi-VN" : "en-US", { style: "currency", currency: balance.currency }).format(balance.amount);
+    } catch {
+      amount = `${balance.amount.toFixed(2)} ${balance.currency}`;
+    }
+  }
+  grid.append(
+    h("span", { class: "meter-label", text: t("balanceLabel") }),
+    h("span", { class: "meter-figure balance-figure" + (out ? " out" : ""), text: amount }),
+    h("span", { class: "meter-meta" }, out ? h("span", { class: "meter-pace over", text: t("balanceOut") }) : null),
+  );
+}
+
 /** The limits an account lists as its own: those read, less the
- * per-model ones nobody has used yet (`quiet`), which only totals count. */
+ * per-model ones nobody has used yet (`quiet`), which only totals count, and
+ * a balance, which is money (see `balanceLine`). */
 function shownWindows(usage) {
-  return usage && usage.status === "ok" ? usage.windows.filter((w) => !w.quiet) : [];
+  return usage && usage.status === "ok" ? usage.windows.filter((w) => !w.quiet && w.label !== BALANCE) : [];
 }
 
 /** How much of a limit a plan holds next to a plain one: the `5` of
@@ -921,7 +947,7 @@ function notesOf(tool, account) {
         : t("usageFailed", { message: usage.message });
     chips.push(h("span", { class: "chip warn", title: usage.message }, icon("warning"), h("span", { text })));
   }
-  if (usage && usage.status === "ok" && !shownWindows(usage).length) chips.push(h("span", { class: "chip" }, h("span", { text: t("noLimits") })));
+  if (usage && usage.status === "ok" && !shownWindows(usage).length && !usage.windows.some((w) => w.label === BALANCE)) chips.push(h("span", { class: "chip" }, h("span", { text: t("noLimits") })));
   if (warm) {
     const tone = (warm.standing && WARM_TONES[warm.standing.state]) || "";
     chips.push(
@@ -1072,12 +1098,13 @@ function onRowKey(event, tool, account) {
 function openRowMenu(x, y, tool, account) {
   const items = [];
   if (!account.inUse) items.push({ title: t("useName", { name: account.name }), run: () => useAccount(tool, account) });
-  items.push({ title: t("signInAgain"), run: () => openSignInAgain(tool, account), disabled: tool.installed === false });
+  if (!SIGNS_IN_ITSELF[tool.id]) items.push({ title: t("signInAgain"), run: () => openSignInAgain(tool, account), disabled: tool.installed === false });
   items.push({ title: t("rename"), run: () => openRename(tool, account) });
   const site = WEB_SITES[tool.id];
-  if (site || account.label) items.push({ separator: true });
+  const email = account.label && account.label.includes("@") ? account.label : null;
+  if (site || email) items.push({ separator: true });
   if (site) items.push({ title: t("openSite", { site }), run: () => openWebWindow(tool, account) });
-  if (account.label) items.push({ title: t("copyEmail"), run: () => copy(account.label) });
+  if (email) items.push({ title: t("copyEmail"), run: () => copy(email) });
   items.push({ separator: true }, { title: t("forget"), danger: true, run: () => openForget(tool, account) });
   showMenu(x, y, items, `key:${rowKey(tool.id, account.name)}`);
 }
@@ -1167,6 +1194,16 @@ function closeMenu() {
 const EDITORS = ["cursor", "antigravity"];
 const isEditor = (id) => EDITORS.includes(id);
 
+/** The tools that sign in by themselves, and the program that does: Piaz
+ * Switch names the login they are left with rather than signing in. */
+const SIGNS_IN_ITSELF = { deepseek: "OpenCode", grok: "Grok" };
+
+/** The tools the Add dialog offers: a tool that signs in by itself only
+ * where it is there, since it can't be added any other way. */
+function addable(tools) {
+  return tools.filter((x) => !(SIGNS_IN_ITSELF[x.id] && x.installed === false && !x.accounts.length));
+}
+
 /** Why a switch failed. An editor that isn't there is named by its tool's
  *  name; for Antigravity the words say which editor Piaz Switch looks for. */
 function switchErrorText(error) {
@@ -1209,7 +1246,9 @@ function noticeSwitched(result) {
       ? t(result.restarted ? "editorReopened" : "editorNextOpen", { tool: toolName })
       : result.provider === "codex"
         ? t("codexRestart")
-        : t("claudeFollows"),
+        : SIGNS_IN_ITSELF[result.provider]
+          ? t("newSessionsFollow", { program: SIGNS_IN_ITSELF[result.provider] })
+          : t("claudeFollows"),
   ];
   if (result.replaced) lines.push(t("replacedNote", { tool: toolName, email: result.replacedLabel || "?" }));
   pushNotice({ id: "switched", kind: "success", icon: "check", title: t("switchedTitle", { tool: toolName, name: result.name }), lines });
@@ -1539,14 +1578,16 @@ const DIALOGS = {
       ];
     }
 
-    const offered = snap ? snap.tools : [];
+    const offered = addable(snap ? snap.tools : []);
     const missing = offered.filter((x) => x.installed === false && !x.accounts.length);
     const chosenMissing = missing.some((x) => x.id === d.provider);
+    // OpenCode and Grok sign in by themselves: there is nothing to start.
+    const self = !d.again && SIGNS_IN_ITSELF[d.provider];
     const nameOk = d.again || NAME_RULE.test(d.name.trim());
     const nameBroken = d.name.trim() !== "" && !nameOk;
     // With one tool to add to there is nothing to choose: the title names it.
     const choice = offered.filter((x) => !missing.includes(x)).length > 1;
-    d.submit = () => !chosenMissing && startSignIn();
+    d.submit = () => (self ? closeDialog() : !chosenMissing && startSignIn());
     // A click moves on to the name, as typing it is what comes next; arrow
     // keys stay on the choice.
     const choose = (id, byKey) => {
@@ -1566,7 +1607,7 @@ const DIALOGS = {
         d.again ? t("signInAgainTitle", { name: d.name }) : choice ? t("addTitle") : t("addTitleFor", { tool: toolName }),
         d.again
           ? t(d.provider === "antigravity" ? "signInAgainAntigravity" : "signInAgainMessage", { email: d.email || d.name })
-          : t({ cursor: "addMessageCursor", antigravity: "addMessageAntigravity" }[d.provider] || "addMessage"),
+          : t({ cursor: "addMessageCursor", antigravity: "addMessageAntigravity", deepseek: "addMessageDeepseek", grok: "addMessageGrok" }[d.provider] || "addMessage"),
       ),
       h(
         "div",
@@ -1586,20 +1627,24 @@ const DIALOGS = {
                     ),
                   )
                 : null,
-              field(t("name"), nameInput(d, t("namePrompt"))),
-              nameBroken ? nameHint(d) : null,
+              self ? null : field(t("name"), nameInput(d, t("namePrompt"))),
+              !self && nameBroken ? nameHint(d) : null,
             ],
         missing.map((x) =>
           // Antigravity counts only as its editor: say so, since the Antigravity 2 app may be there.
           h("p", { class: "footnote", text: x.id === "antigravity" ? t("appMissingAntigravity") : isEditor(x.id) ? t("appMissing", { tool: x.name }) : t("toolMissing", { tool: x.name, program: x.id === "codex" ? "codex" : "claude" }) }),
         ),
-        d.again ? null : h("p", { class: "footnote", text: isEditor(d.provider) ? t("addWarningEditor", { tool: toolName }) : t("addWarning") }),
+        d.again || self ? null : h("p", { class: "footnote", text: isEditor(d.provider) ? t("addWarningEditor", { tool: toolName }) : t("addWarning") }),
       ),
       failureBox(d.again ? t("couldntSignIn", { name: d.name }) : t("couldntAdd", { name: d.name.trim() }), d.error),
       buttons(
         h("span", { class: "spacer" }),
-        keyed(button(t("cancel"), closeDialog), "cancel"),
-        keyed(h("button", { class: "button primary", disabled: !nameOk || chosenMissing, onclick: startSignIn }, t("signIn")), "primary"),
+        self
+          ? keyed(h("button", { class: "button primary", onclick: closeDialog }, t("ok")), "primary")
+          : [
+              keyed(button(t("cancel"), closeDialog), "cancel"),
+              keyed(h("button", { class: "button primary", disabled: !nameOk || chosenMissing, onclick: startSignIn }, t("signIn")), "primary"),
+            ],
       ),
     ];
   },
@@ -1835,7 +1880,7 @@ const DIALOGS = {
 };
 
 function openAdd(provider) {
-  const tools = snap ? snap.tools : [];
+  const tools = addable(snap ? snap.tools : []);
   const usable = tools.filter((x) => x.installed !== false || x.accounts.length);
   const chosen = provider || (usable[0] && usable[0].id) || "claude-code";
   const name = nextName(toolOf(chosen));
@@ -1858,6 +1903,11 @@ function nextName(tool) {
 }
 
 function openSignInAgain(tool, account) {
+  // OpenCode and Grok sign in by themselves: say how, rather than start a sign-in.
+  if (SIGNS_IN_ITSELF[tool.id]) {
+    openAdd(tool.id);
+    return;
+  }
   openDialog({ type: "signin", again: true, provider: tool.id, name: account.name, email: account.label, phase: "form", error: null });
 }
 
