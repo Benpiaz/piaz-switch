@@ -343,6 +343,7 @@ applySidebar();
 // release of a click would swallow it, so it waits for the release.
 let pressing = false;
 let renderWaiting = false;
+const drawsWaiting = new Set(); // other drawing held back the same way
 let pressTimer = 0;
 const released = () => {
   pressing = false;
@@ -351,7 +352,19 @@ const released = () => {
     renderWaiting = false;
     setTimeout(render);
   }
+  if (drawsWaiting.size) {
+    const draws = [...drawsWaiting];
+    drawsWaiting.clear();
+    setTimeout(() => draws.forEach(drawAfterPress));
+  }
 };
+
+/** Draw now, or once the click under way ends, as `render` does: for
+ * drawing other than a whole render, such as a dialog. */
+function drawAfterPress(draw) {
+  if (pressing) drawsWaiting.add(draw);
+  else draw();
+}
 window.addEventListener("pointerdown", () => {
   pressing = true;
   // A release outside the window may never arrive: never hold renders long.
@@ -380,7 +393,7 @@ function render() {
 
 function renderNav() {
   // Folded into a rail, an item keeps only its icon: its name becomes the tooltip.
-  const item = (id, iconName, label) =>
+  const item = (id, iconName, label, extra) =>
     keyed(
       h(
         "button",
@@ -396,6 +409,7 @@ function renderNav() {
         },
         icon(iconName),
         h("span", { text: label }),
+        extra,
       ),
       `nav-${id}`,
     );
@@ -429,7 +443,8 @@ function renderNav() {
   document
     .getElementById("sidebar-foot")
     .replaceChildren(
-      item("settings", "settings", t("settings")),
+      // A dot while a new version is on offer.
+      item("settings", "settings", t("settings"), updateDot()),
       h("div", { class: "sidebar-version", "aria-hidden": sidebarCollapsed ? "true" : null, text: snap ? `${snap.version} · ${credit}` : credit }),
     );
 }
@@ -557,6 +572,9 @@ function renderAccounts(moves) {
   }
 
   const callouts = [];
+  // A new version on offer comes first, even with no accounts yet.
+  const banner = updateBanner();
+  if (banner) callouts.push(banner);
   for (const suggestion of snap.suggestions) callouts.push(suggestionNotice(suggestion));
   for (const notice of notices) callouts.push(noticeRow(notice));
   for (const tool of snap.tools) {
@@ -940,7 +958,8 @@ function notesOf(tool, account) {
 }
 
 /** A callout: tinted badge, title, lines, actions. `key` names it across
- * renders so only a new one animates in. */
+ * renders so only a new one animates in. A dismissible one leaves the
+ * notices, or does its own `onDismiss` when it isn't one of them. */
 function noticeRow(notice) {
   const key = notice.key || `notice:${notice.serial}`;
   return h(
@@ -968,10 +987,12 @@ function noticeRow(notice) {
               class: "dismiss",
               title: t("dismiss"),
               "aria-label": t("dismiss"),
-              onclick: () => {
-                notices = notices.filter((n) => n !== notice);
-                renderPane();
-              },
+              onclick:
+                notice.onDismiss ||
+                (() => {
+                  notices = notices.filter((n) => n !== notice);
+                  renderPane();
+                }),
             },
             icon("x"),
           ),
@@ -1955,7 +1976,8 @@ function onSignIn(event) {
   }
 }
 
-/** The tray menu asked for one of the window's dialogs. */
+/** The tray menu, a notification or a Jump List task asked for one of the
+ * window's dialogs. */
 let openedSerial = 0; // the last request opened, of those that carry one
 
 function onOpenDialog(request) {
@@ -1966,6 +1988,7 @@ function onOpenDialog(request) {
     invoke("dialog_opened", { serial: request.serial }).catch(() => {});
   }
   if (request.kind === "add") openAdd(request.provider || undefined);
+  else if (request.kind === "update") openUpdate();
   else if (request.kind === "name" && request.provider) openName(request.provider);
   else if (request.kind === "confirm-switch") {
     const tool = toolOf(request.provider);

@@ -37,6 +37,9 @@ pub struct Settings {
     pub warm_to: String,
     /// Look for a newer Piaz Switch now and then, and say when there is one.
     pub check_updates: bool,
+    /// Download a newer version in the background and install it once no
+    /// window of the app has been open for a minute.
+    pub auto_update: bool,
     /// The welcome sheet was seen, or there were accounts before it.
     pub welcomed: bool,
     /// Anonymous usage statistics: unset is on; `false`, written here by
@@ -59,6 +62,7 @@ impl Default for Settings {
             warm_from: "07:00".into(),
             warm_to: "23:00".into(),
             check_updates: true,
+            auto_update: true,
             welcomed: false,
             telemetry: None,
         }
@@ -135,11 +139,38 @@ mod tests {
         assert_eq!(settings.warm_from, "07:00");
         assert_eq!(settings.warm_to, "23:00");
         assert!(settings.check_updates);
+        assert!(settings.auto_update);
         assert!(!settings.welcomed);
         assert_eq!(
             settings.telemetry, None,
             "unset: statistics on until turned off"
         );
+    }
+
+    #[test]
+    fn updates_install_by_themselves_unless_turned_off() {
+        assert!(Settings::default().auto_update);
+        let host = pitstop_core::testing::FakeHost::new();
+        assert!(load(&host).auto_update, "no app.json yet");
+        // Written by a version from before the setting.
+        host.put_file(
+            path(&host),
+            br#"{"language":"vi","checkUpdates":false,"warmUp":["ben2"]}"#.to_vec(),
+        );
+        let old = load(&host);
+        assert!(old.auto_update);
+        assert_eq!(old.language.as_deref(), Some("vi"));
+        assert!(!old.check_updates);
+        assert_eq!(old.warm_up, vec!["ben2".to_string()]);
+        let off = Settings {
+            auto_update: false,
+            ..old
+        };
+        save(&host, &off).unwrap();
+        assert!(!load(&host).auto_update);
+        assert!(String::from_utf8(host.file(&path(&host)).unwrap())
+            .unwrap()
+            .contains("\"autoUpdate\": false"));
     }
 
     #[test]

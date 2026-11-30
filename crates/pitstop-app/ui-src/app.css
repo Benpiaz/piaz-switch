@@ -402,6 +402,27 @@
     color: var(--accent);
   }
 
+  /* A new version is on offer: a dot on the Settings icon, cut out of what
+     is behind it by a ring of the sidebar's colour. It sits on the icon, so
+     the folded rail keeps it where its name fades. */
+  .nav-item {
+    position: relative;
+  }
+
+  .nav-item .nav-dot,
+  .app.collapsed .nav-item .nav-dot {
+    position: absolute;
+    top: 6px;
+    left: 21px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--surface-base);
+    opacity: 1;
+    pointer-events: none;
+  }
+
   .brand {
     display: flex;
     flex: 1;
@@ -1894,6 +1915,11 @@
 
   .switch.on::after {
     transform: translateX(16px);
+  }
+
+  /* A setting this copy can't use. */
+  .switch:disabled {
+    opacity: 0.4;
   }
 
   /* ---------- context menu ---------- */

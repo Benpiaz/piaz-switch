@@ -311,10 +311,24 @@ impl Lang {
         }
     }
 
+    /// Clicked, it opens the update dialog: which installs the update, or
+    /// for a portable copy downloads it.
     pub fn update_out_why(self) -> &'static str {
+        self.pick("Click to see what's new.", "Bấm để xem có gì mới.")
+    }
+
+    /// After a version installed by itself, while the window stayed closed.
+    pub fn updated_to(self, version: &str) -> String {
+        match self {
+            Lang::En => format!("Piaz Switch updated to {version}"),
+            Lang::Vi => format!("Đã cập nhật Piaz Switch lên {version}"),
+        }
+    }
+
+    pub fn updated_why(self) -> &'static str {
         self.pick(
-            "Open Piaz Switch to get it. Your accounts stay as they are.",
-            "Mở Piaz Switch để cập nhật. Các tài khoản vẫn giữ nguyên.",
+            "Your accounts and settings stay as they are.",
+            "Tài khoản và cài đặt vẫn giữ nguyên.",
         )
     }
 

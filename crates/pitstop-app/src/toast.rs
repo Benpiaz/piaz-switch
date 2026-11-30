@@ -30,14 +30,17 @@ pub enum Act {
     },
     /// Open Sign In Again for `name`.
     SignInAgain { provider: ProviderId, name: String },
+    /// Open the update dialog.
+    Update,
 }
 
 impl Act {
     /// `open`, `switch|codex|main`, `back|claude-code|ben2|ben1`,
-    /// `signin|claude-code|ben3`. Account names hold no `|`.
+    /// `signin|claude-code|ben3`, `update`. Account names hold no `|`.
     pub fn encode(&self) -> String {
         match self {
             Act::Open => "open".into(),
+            Act::Update => "update".into(),
             Act::Switch { provider, name } => format!("switch|{}|{name}", provider.as_str()),
             Act::SwitchBack { provider, from, to } => {
                 format!("back|{}|{from}|{to}", provider.as_str())
@@ -52,6 +55,7 @@ impl Act {
         let named = |name: &&str| !name.is_empty();
         Some(match parts.as_slice() {
             ["open"] => Act::Open,
+            ["update"] => Act::Update,
             ["switch", p, name] if named(name) => Act::Switch {
                 provider: provider(p)?,
                 name: (*name).into(),
@@ -135,6 +139,7 @@ fn run(app: &AppHandle, act: Act) {
         Act::SignInAgain { provider, name } => {
             app::open_dialog(app, "sign-in-again", Some(provider.as_str()), Some(&name));
         }
+        Act::Update => app::open_dialog(app, "update", None, None),
     }
 }
 
@@ -188,10 +193,12 @@ mod tests {
                 provider: ProviderId::Cursor,
                 name: "design_2".into(),
             },
+            Act::Update,
         ];
         for act in acts {
             assert_eq!(Act::decode(&act.encode()), Some(act.clone()), "{act:?}");
         }
+        assert_eq!(Act::Update.encode(), "update");
         assert_eq!(
             Act::Switch {
                 provider: ProviderId::Codex,
@@ -213,6 +220,7 @@ mod tests {
             "back|claude-code|ben2",
             "signin|claude-code|a|b",
             "open|x",
+            "update|x",
         ] {
             assert_eq!(Act::decode(text), None, "{text}");
         }

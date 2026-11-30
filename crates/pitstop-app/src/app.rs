@@ -408,6 +408,12 @@ pub fn run_duties(app: &AppHandle) {
     });
 }
 
+/// Whether a round of duties (automatic switch, notices, warm-ups) is under
+/// way: an update waits for it.
+pub fn duties_running(app: &AppHandle) -> bool {
+    app.state::<AppState>().duties.load(Ordering::SeqCst)
+}
+
 /// Ends a round of duties however it ended, a panic included: the next round
 /// may start, and no account stays shown as warming up (which keeps it from
 /// being switched to); the window is told at once.
@@ -1123,6 +1129,11 @@ pub fn show_window(app: &AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+    // An update waits for a whole minute without a window from now on, even
+    // if this one goes again before the update looks.
+    crate::updates::window_came_up(app);
+    // Before any dialog asked for with it, so the page can tell the two apart.
+    let _ = app.emit("window-shown", ());
 }
 
 /// The window goes, the app stays in the tray; on macOS the Dock icon goes

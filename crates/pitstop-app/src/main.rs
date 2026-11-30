@@ -37,14 +37,13 @@ fn main() {
         std::process::exit(code);
     }
 
-    // Started with the session: tray only, no window. Not right after an
-    // update, though, which starts the new version with the old one's flags.
-    let updated = updates::just_updated();
+    let updates::Markers { after, unfinished } = updates::after_update();
     let args: Vec<String> = std::env::args().collect();
-    // A Jump List task that started the app: a switch keeps to the tray.
-    let task = jumplist::task_from(&args);
-    let switching = matches!(task, Some(jumplist::Task::SwitchTo { .. }));
-    let hidden = (args.iter().any(|a| a == "--hidden") || switching) && !updated;
+    let (hidden, task) = how_to_start(
+        after,
+        args.iter().any(|a| a == "--hidden"),
+        jumplist::task_from(&args),
+    );
 
     let context = tauri::generate_context!();
     jumplist::claim_app_id(&context.config().identifier);
@@ -100,7 +99,9 @@ fn main() {
             usage_logs::usage_report,
             updates::update_status,
             updates::check_for_update,
+            updates::update_seen,
             updates::set_check_updates,
+            updates::set_auto_update,
             updates::install_update,
             updates::open_releases,
             links::open_link,
@@ -113,12 +114,25 @@ fn main() {
             // Before anything is posted: a notification shown earlier reports
             // no click.
             toast::listen(&handle);
+            if after == updates::AfterUpdate::Hidden {
+                // No window comes up to show it: say so, once.
+                let lang = i18n::Lang::resolve(settings::load(&app::host()).language.as_deref());
+                toast::post(
+                    &handle,
+                    &lang.updated_to(env!("CARGO_PKG_VERSION")),
+                    lang.updated_why(),
+                    None,
+                    toast::Act::Open,
+                );
+            }
             tray::create(&handle)?;
             app::apply_window_theme(&handle, settings::load(&app::host()).theme.as_deref());
             app::refresh(&handle);
             app::start_background(&handle);
             usage_logs::refresh_prices(&handle);
-            updates::start(&handle);
+            // An install by itself whose setup didn't take is left to the
+            // user in this run, rather than ending it the same way again.
+            updates::start(&handle, unfinished);
             telemetry::start(&handle);
             if !hidden {
                 app::show_window(&handle);
@@ -146,4 +160,83 @@ fn main() {
                 app::show_window(_handle);
             }
         });
+}
+
+/// Whether this start keeps to the tray, and the Jump List task it does.
+///
+/// Started with the session (`--hidden`): tray only. A Jump List switch
+/// keeps to the tray as well. Right after an update the old version
+/// decides: the window after an update the user asked for, the tray alone
+/// after one that installed by itself. The new version is started with the
+/// old one's command line then, so a Jump List task in it was done already
+/// and is not done again.
+fn how_to_start(
+    after: updates::AfterUpdate,
+    hidden_flag: bool,
+    task: Option<jumplist::Task>,
+) -> (bool, Option<jumplist::Task>) {
+    match after {
+        updates::AfterUpdate::Show => (false, None),
+        updates::AfterUpdate::Hidden => (true, None),
+        updates::AfterUpdate::None => {
+            let switching = matches!(task, Some(jumplist::Task::SwitchTo { .. }));
+            (hidden_flag || switching, task)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jumplist::Task;
+    use pitstop_core::ProviderId;
+    use updates::AfterUpdate;
+
+    fn switch() -> Task {
+        Task::SwitchTo {
+            provider: ProviderId::ClaudeCode,
+            name: "ben2".into(),
+        }
+    }
+
+    #[test]
+    fn an_ordinary_start_follows_its_command_line() {
+        assert_eq!(how_to_start(AfterUpdate::None, false, None), (false, None));
+        assert_eq!(
+            how_to_start(AfterUpdate::None, true, None),
+            (true, None),
+            "started with the session"
+        );
+        assert_eq!(
+            how_to_start(AfterUpdate::None, false, Some(switch())),
+            (true, Some(switch())),
+            "a switch keeps to the tray"
+        );
+        assert_eq!(
+            how_to_start(AfterUpdate::None, false, Some(Task::AddAccount)),
+            (false, Some(Task::AddAccount))
+        );
+    }
+
+    #[test]
+    fn after_an_update_the_old_command_line_is_not_done_again() {
+        for task in [switch(), Task::AddAccount] {
+            assert_eq!(
+                how_to_start(AfterUpdate::Hidden, false, Some(task.clone())),
+                (true, None),
+                "{task:?}: installed by itself"
+            );
+            assert_eq!(
+                how_to_start(AfterUpdate::Show, true, Some(task.clone())),
+                (false, None),
+                "{task:?}: asked for by the user"
+            );
+        }
+        assert_eq!(
+            how_to_start(AfterUpdate::Show, true, None),
+            (false, None),
+            "shown even when started with the session"
+        );
+        assert_eq!(how_to_start(AfterUpdate::Hidden, false, None), (true, None));
+    }
 }

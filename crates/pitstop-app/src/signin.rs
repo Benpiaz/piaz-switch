@@ -65,6 +65,13 @@ pub fn running_for(app: &AppHandle, provider: ProviderId) -> bool {
     })
 }
 
+/// Whether a sign-in is running, to any tool: an update waits for it.
+pub fn any_running(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let job = state.sign_in.lock();
+    job.is_ok_and(|job| job.as_ref().is_some_and(SignInJob::running))
+}
+
 /// Stop the sign-in that is running, if any; its watcher reports it cancelled.
 pub fn cancel(app: &AppHandle) {
     let state = app.state::<AppState>();
