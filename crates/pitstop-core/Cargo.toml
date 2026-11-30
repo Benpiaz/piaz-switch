@@ -14,9 +14,9 @@ keyring = { version = "3", features = ["windows-native", "apple-native"] }
 dirs = "7"
 ureq = "3"
 sha2 = "0.11"
-getrandom = "0.3"
+getrandom = "0.4"
 # Editors (Cursor, Antigravity) keep their login in SQLite; bundled, so no system library is needed.
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 # Where a Microsoft Store app is installed (the Codex app carries `codex`).
