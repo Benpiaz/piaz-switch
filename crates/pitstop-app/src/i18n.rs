@@ -343,6 +343,7 @@ impl Lang {
             (Lang::Vi, "week") => "tuần",
             (Lang::En, "month") => "monthly",
             (Lang::Vi, "month") => "tháng",
+            (Lang::Vi, "balance") => "số dư",
             (_, other) => other,
         };
         if rest.is_empty() {
@@ -354,6 +355,18 @@ impl Lang {
 
     pub fn window_used(self, window: &str, percent: f64) -> String {
         format!("{window} {percent:.0}%")
+    }
+
+    /// Money left on a prepaid account: `balance 12.50 USD`.
+    pub fn balance_left(self, amount: f64, currency: &str) -> String {
+        match self {
+            Lang::En => format!("balance {amount:.2} {currency}"),
+            Lang::Vi => format!("số dư {amount:.2} {currency}"),
+        }
+    }
+
+    pub fn balance_used_up(self) -> &'static str {
+        self.pick("balance used up", "hết số dư")
     }
 
     pub fn window_used_up(self, window: &str, resets_in: Option<&str>) -> String {

@@ -43,9 +43,12 @@ fn shown_account(snapshot: &Snapshot) -> Option<&AccountView> {
 
 /// The limits that speak for an account: those for all models, or every
 /// limit when it has only per-model ones. A per-model limit nobody used is
-/// left out.
+/// left out, and so is a prepaid balance, which is money, not a share.
 fn general(windows: &[WindowView]) -> Vec<&WindowView> {
-    let windows: Vec<&WindowView> = windows.iter().filter(|w| !w.quiet).collect();
+    let windows: Vec<&WindowView> = windows
+        .iter()
+        .filter(|w| !w.quiet && w.label != pitstop_core::usage::BALANCE)
+        .collect();
     let general: Vec<&WindowView> = windows
         .iter()
         .copied()
@@ -61,7 +64,7 @@ fn general(windows: &[WindowView]) -> Vec<&WindowView> {
 /// The share used of `account`'s fullest limit, where it has a reading.
 pub fn fullest(account: &AccountView) -> Option<f64> {
     match &account.usage {
-        Some(UsageView::Ok { windows }) => general(windows)
+        Some(UsageView::Ok { windows, .. }) => general(windows)
             .into_iter()
             .map(|w| w.percent)
             .reduce(f64::max),
@@ -121,7 +124,14 @@ pub fn tooltip(snapshot: &Snapshot, lang: Lang) -> String {
             account.name.clone()
         };
         let what = match &account.usage {
-            Some(UsageView::Ok { windows }) => {
+            Some(UsageView::Ok {
+                windows,
+                balance: Some(balance),
+            }) => Some(match windows.iter().any(|w| w.percent >= 100.0) {
+                false => lang.balance_left(balance.amount, &balance.currency),
+                true => lang.balance_used_up().to_owned(),
+            }),
+            Some(UsageView::Ok { windows, .. }) => {
                 let parts: Vec<(String, f64)> = general(windows)
                     .into_iter()
                     .map(|w| (lang.window(&w.label), w.percent))
@@ -291,7 +301,10 @@ mod tests {
     }
 
     fn ok(windows: Vec<WindowView>) -> Option<UsageView> {
-        Some(UsageView::Ok { windows })
+        Some(UsageView::Ok {
+            windows,
+            balance: None,
+        })
     }
 
     fn tool(id: &'static str, name: &'static str, accounts: Vec<AccountView>) -> ToolView {

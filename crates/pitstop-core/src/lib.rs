@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod claude_live;
 pub mod claude_settings;
 pub mod cursor_login;
 pub mod doctor;
@@ -8,6 +9,7 @@ pub mod error;
 pub mod host;
 pub mod ledger;
 pub mod live;
+pub mod opencode_db;
 pub(crate) mod pb;
 pub mod presence;
 pub mod pricing;

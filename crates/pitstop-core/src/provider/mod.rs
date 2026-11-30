@@ -2,6 +2,8 @@ pub mod antigravity;
 pub mod claude_code;
 pub mod codex;
 pub mod cursor;
+pub mod deepseek;
+pub mod grok;
 
 use std::path::Path;
 
@@ -20,14 +22,22 @@ pub enum ProviderId {
     Cursor,
     #[serde(rename = "antigravity")]
     Antigravity,
+    /// A DeepSeek API key, as OpenCode keeps it.
+    #[serde(rename = "deepseek")]
+    DeepSeek,
+    /// Grok Build, xAI's coding agent.
+    #[serde(rename = "grok")]
+    Grok,
 }
 
 impl ProviderId {
-    pub const ALL: [ProviderId; 4] = [
+    pub const ALL: [ProviderId; 6] = [
         ProviderId::ClaudeCode,
         ProviderId::Codex,
         ProviderId::Cursor,
         ProviderId::Antigravity,
+        ProviderId::DeepSeek,
+        ProviderId::Grok,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -36,6 +46,8 @@ impl ProviderId {
             ProviderId::Codex => "codex",
             ProviderId::Cursor => "cursor",
             ProviderId::Antigravity => "antigravity",
+            ProviderId::DeepSeek => "deepseek",
+            ProviderId::Grok => "grok",
         }
     }
 
@@ -50,7 +62,16 @@ impl ProviderId {
             ProviderId::Codex => "Codex",
             ProviderId::Cursor => "Cursor",
             ProviderId::Antigravity => "Antigravity",
+            ProviderId::DeepSeek => "DeepSeek",
+            ProviderId::Grok => "Grok",
         }
+    }
+
+    /// A tool that signs in by itself (OpenCode for DeepSeek, `grok login`):
+    /// Piaz Switch has no private sign-in for it and parks the login the tool
+    /// is left with, once it is named.
+    pub fn signs_in_itself(&self) -> bool {
+        matches!(self, ProviderId::DeepSeek | ProviderId::Grok)
     }
 
     pub fn parse(s: &str) -> Result<ProviderId> {
@@ -59,8 +80,10 @@ impl ProviderId {
             "codex" => Ok(ProviderId::Codex),
             "cursor" => Ok(ProviderId::Cursor),
             "antigravity" | "gemini" => Ok(ProviderId::Antigravity),
+            "deepseek" => Ok(ProviderId::DeepSeek),
+            "grok" => Ok(ProviderId::Grok),
             other => Err(Error::InvalidData(format!(
-                "unknown provider `{other}` (use claude-code, codex, cursor or antigravity)"
+                "unknown provider `{other}` (use claude-code, codex, cursor, antigravity, deepseek or grok)"
             ))),
         }
     }
@@ -132,5 +155,7 @@ pub fn provider_for(id: ProviderId) -> Box<dyn Provider> {
         ProviderId::Codex => Box::new(codex::Codex),
         ProviderId::Cursor => Box::new(cursor::Cursor),
         ProviderId::Antigravity => Box::new(antigravity::Antigravity),
+        ProviderId::DeepSeek => Box::new(deepseek::DeepSeek),
+        ProviderId::Grok => Box::new(grok::Grok),
     }
 }

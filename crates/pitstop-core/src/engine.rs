@@ -823,6 +823,10 @@ enum Request {
         account_id: String,
     },
     Cursor(String),
+    /// DeepSeek's balance for an API key.
+    DeepSeek(String),
+    /// Grok Build's weekly pool for an access token.
+    Grok(String),
     /// Known without asking anyone.
     Known(UsageReport),
 }
@@ -859,6 +863,14 @@ impl Request {
                 Some((token, _)) => Ok(Request::Cursor(token)),
                 None => Err(missing()),
             },
+            ProviderId::DeepSeek => crate::provider::deepseek::api_key(blob)
+                .map(Request::DeepSeek)
+                .ok_or_else(missing),
+            ProviderId::Grok => match crate::provider::grok::access(blob, now) {
+                crate::provider::grok::Access::Valid(token) => Ok(Request::Grok(token)),
+                crate::provider::grok::Access::Expired => Err(UsageReport::Expired),
+                crate::provider::grok::Access::Missing => Err(missing()),
+            },
             ProviderId::Antigravity => Ok(Request::Known(
                 crate::provider::antigravity::quota(blob)
                     .map(UsageReport::Ok)
@@ -879,6 +891,8 @@ impl Request {
                 account_id,
             } => usage::codex_report(api.codex(&access_token, &account_id)),
             Request::Cursor(token) => usage::cursor_report(api.cursor(&token)),
+            Request::DeepSeek(key) => usage::deepseek_report(api.deepseek(&key)),
+            Request::Grok(token) => usage::grok_report(api.grok(&token)),
             Request::Known(report) => report,
         }
     }
@@ -1675,6 +1689,25 @@ mod tests {
     }
 
     impl UsageApi for FakeApi {
+        fn deepseek(&self, key: &str) -> std::result::Result<serde_json::Value, usage::FetchError> {
+            match key {
+                "sk-has-money" => Ok(serde_json::json!({"is_available": true, "balance_infos": [
+                    {"currency": "USD", "total_balance": "12.50"}]})),
+                "sk-empty" => Ok(serde_json::json!({"is_available": false, "balance_infos": [
+                    {"currency": "USD", "total_balance": "0.00"}]})),
+                _ => Err(usage::FetchError::Unauthorized),
+            }
+        }
+
+        fn grok(&self, token: &str) -> std::result::Result<serde_json::Value, usage::FetchError> {
+            match token {
+                "tok-a@x.com" => Ok(serde_json::json!({"config": {
+                    "currentPeriod": {"start": "2026-10-29T05:28:04+00:00", "end": "2099-01-01T00:00:00+00:00"},
+                    "creditUsagePercent": 28.0}})),
+                _ => Err(usage::FetchError::Unauthorized),
+            }
+        }
+
         /// Shaped as Anthropic answers, with the identity `config` records.
         fn claude_profile(
             &self,
@@ -2453,6 +2486,68 @@ mod tests {
         engine.remove("personal", None).unwrap();
         engine.usage(&FakeApi::new()).unwrap();
         assert!(live::parked_check(engine.host(), ProviderId::ClaudeCode, "personal").is_none());
+    }
+
+    // ---- tools that sign in by themselves
+
+    #[test]
+    fn deepseek_keys_switch_and_report_their_balance() {
+        let engine = Engine::new(FakeHost::new());
+        let host = engine.host();
+        host.put_deepseek(r#"{"type":3,"key":"sk-has-money"}"#);
+        engine.enroll(ProviderId::DeepSeek, "main").unwrap();
+        host.put_deepseek(r#"{"type":3,"key":"sk-empty"}"#);
+        engine.enroll(ProviderId::DeepSeek, "spare").unwrap();
+
+        let all = engine.usage(&FakeApi::new()).unwrap();
+        let UsageReport::Ok(main) = report_for(&all, "main") else {
+            panic!("main is read");
+        };
+        let balance = main.balance.as_ref().unwrap();
+        assert_eq!((balance.amount, balance.currency.as_str()), (12.5, "USD"));
+        assert_eq!(main.windows[0].percent, 0.0);
+        let UsageReport::Ok(spare) = report_for(&all, "spare") else {
+            panic!("spare is read");
+        };
+        assert_eq!(spare.windows[0].percent, 100.0);
+
+        engine.switch("main", Some(ProviderId::DeepSeek)).unwrap();
+        assert!(host.deepseek().unwrap().contains("sk-has-money"));
+        assert_eq!(
+            engine.live(ProviderId::DeepSeek).unwrap(),
+            Live::Account("main".into())
+        );
+    }
+
+    #[test]
+    fn grok_logins_switch_by_file_and_report_the_weekly_pool() {
+        use crate::provider::grok::auth_path;
+        let login = |email: &str, expires: &str| {
+            format!(
+                r#"{{"https://auth.x.ai::c":{{"key":"tok-{email}","email":"{email}","user_id":"u-{email}","expires_at":"{expires}","refresh_token":"r"}}}}"#
+            )
+        };
+        let engine = Engine::new(FakeHost::new());
+        let path = auth_path(engine.host());
+        engine
+            .host()
+            .put_file(path.clone(), login("a@x.com", "2099-01-01T00:00:00Z"));
+        engine.enroll(ProviderId::Grok, "a").unwrap();
+        engine
+            .host()
+            .put_file(path.clone(), login("b@x.com", "2001-01-01T00:00:00Z"));
+        engine.enroll(ProviderId::Grok, "b").unwrap();
+
+        let all = engine.usage(&FakeApi::new()).unwrap();
+        let UsageReport::Ok(a) = report_for(&all, "a") else {
+            panic!("a is read");
+        };
+        assert_eq!(a.windows[0].percent, 28.0);
+        assert_eq!(report_for(&all, "b"), &UsageReport::Expired);
+
+        engine.switch("a", Some(ProviderId::Grok)).unwrap();
+        let live = String::from_utf8(engine.host().file(&path).unwrap()).unwrap();
+        assert!(live.contains("a@x.com"));
     }
 
     // ---- editors

@@ -110,7 +110,7 @@ pub fn cache_of(read_at: Option<i64>, tools: &[ToolView]) -> Cache {
                     .iter()
                     .map(|a| {
                         let (state, windows) = match &a.usage {
-                            Some(UsageView::Ok { windows }) => (
+                            Some(UsageView::Ok { windows, .. }) => (
                                 status::OK,
                                 windows
                                     .iter()
@@ -295,6 +295,7 @@ mod tests {
                         true,
                         Some(UsageView::Ok {
                             windows: vec![window("5h", false), window("week Opus", true)],
+                            balance: None,
                         }),
                     ),
                     account("ben2", false, Some(UsageView::Unauthorized)),

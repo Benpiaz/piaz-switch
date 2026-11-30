@@ -158,6 +158,8 @@ installed once that way. Versions before 0.3.0 have no updater, so get 0.3.0 onc
 | Codex CLI (all OSes) | `~/.codex/auth.json` | a running Codex keeps the old account until restarted |
 | Cursor | the `cursorAuth/*` rows of `<app data>/Cursor/User/globalStorage/state.vscdb` | Cursor reads them only when it starts: Piaz Switch asks, quits Cursor, switches and opens it again |
 | Antigravity | the `antigravityUnifiedStateSync.oauthToken` / `userStatus` rows of `<app data>/Antigravity IDE/User/globalStorage/state.vscdb` (`<app data>/Antigravity/…` for the editor before 2.0) | same as Cursor |
+| DeepSeek (in OpenCode) | the `deepseek` row of the `credential` table in `~/.local/share/opencode/opencode.db` (under `$XDG_DATA_HOME` when set) | OpenCode reads it when a session starts: new sessions use the new key |
+| Grok Build | `~/.grok/auth.json` | new Grok sessions use the new account |
 
 `<app data>` is `%APPDATA%` on Windows and `~/Library/Application Support` on macOS.
 Piaz Switch closes an editor as closing its windows (Windows) or Quit (macOS) would,
@@ -192,6 +194,10 @@ The editors have no sign-in command, so:
   Piaz Switch closes that window once the login is in and deletes its data (its
   home folder is private too, so your `~/.gemini` isn't touched). Piaz Switch never
   signs in to Google or calls Google on its own.
+
+DeepSeek and Grok sign in by themselves, so Piaz Switch names the login they are left
+with: add the key in OpenCode, or run `grok login`, and the app offers to name it.
+For another account, name the one in use first, then put the next one in.
 
 ## Build from source
 
@@ -297,6 +303,13 @@ name comes from `DashboardService/GetPlanInfo`, as on Cursor's site.
 Antigravity's is not asked for at all: it is the per-model quota Antigravity
 itself last read and kept with the login, so a parked account shows its quota as of
 when it was last in use (a limit past its reset time shows as reset).
+A DeepSeek key shows its prepaid balance (`GET /user/balance`, which spends
+nothing); a Grok account the weekly pool Grok Build's `/usage` shows.
+
+Anthropic's usage endpoint turns reads away now and then. With Piaz Switch as
+Claude Code's status line, the 5-hour and weekly limits Claude Code reports there
+stand in for a read of the account in use that was turned away, once they are
+surely that account's (their weekly reset is its own).
 
 Piaz Switch never refreshes the login a tool is using: renewing rotates the refresh
 token, and two holders renewing one chain breaks it for both. A parked Claude Code
@@ -427,6 +440,9 @@ còn bao nhiêu hạn mức (5 giờ, tuần, tháng, theo model).
   dùng và nhịp của từng hạn mức. Mỗi tài khoản được cân theo cỡ gói: Max 20x tính
   gấp 20 lần Pro, gói không có ×N tính ×1. Hạn mức nào chỉ một số tài khoản có thì
   chỉ gộp các tài khoản đó.
+- **DeepSeek** (key trong OpenCode) và **Grok** (Grok Build): DeepSeek hiện số dư
+  còn lại, Grok hiện hạn mức tuần. Hai công cụ này tự đăng nhập: thêm key trong
+  OpenCode hoặc chạy `grok login`, rồi đặt tên trong Piaz Switch.
 - **Cursor và Antigravity** nằm cạnh Claude Code và Codex, mỗi công cụ có logo riêng.
   Cursor hiện tên gói như trên trang của Cursor và phần đã dùng trong kỳ (tuần với
   các gói theo tuần như Plus, tháng với các gói cũ); Antigravity hiện hạn mức theo

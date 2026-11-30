@@ -7,6 +7,10 @@
 //!   as its site names it;
 //! - Antigravity: not asked at all. The quota is the one Antigravity itself
 //!   last read and kept with the login (see `provider::antigravity::quota`).
+//! - DeepSeek: `GET https://api.deepseek.com/user/balance`, the prepaid
+//!   balance (no model request, nothing spent);
+//! - Grok: `GET https://cli-chat-proxy.grok.com/v1/billing`, the weekly pool
+//!   Grok Build's own `/usage` reads.
 //!
 //! Pitstop never refreshes a live login. Refreshing rotates the refresh
 //! token, and the live login is the tool's to renew — two holders renewing
@@ -26,6 +30,8 @@ pub const CODEX_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 pub const CURSOR_USAGE_URL: &str =
     "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
 pub const CURSOR_PLAN_URL: &str = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetPlanInfo";
+pub const DEEPSEEK_BALANCE_URL: &str = "https://api.deepseek.com/user/balance";
+pub const GROK_BILLING_URL: &str = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
 /// Where Claude Code renews its login, and the client it signs in as.
 pub const CLAUDE_TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
 const CLAUDE_CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
@@ -51,9 +57,23 @@ pub struct Window {
     pub idle: bool,
 }
 
+/// Money left on a prepaid account (DeepSeek), which has no period.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Balance {
+    pub amount: f64,
+    /// `USD`, `CNY`…
+    pub currency: String,
+}
+
+/// The label of the limit a prepaid balance stands in as: full once the
+/// money is gone, so that running out reads like any other used-up limit.
+pub const BALANCE: &str = "balance";
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Usage {
     pub windows: Vec<Window>,
+    /// What is left to spend, for a prepaid account; none for the others.
+    pub balance: Option<Balance>,
     /// The plan as the service names it now, where the answer says (Cursor):
     /// fresher than the one recorded when the login was parked.
     pub plan: Option<String>,
@@ -108,6 +128,10 @@ pub trait UsageApi: Sync {
     /// token as Claude Code asks; a refresh token it no longer takes is
     /// [`FetchError::Unauthorized`].
     fn renew_claude(&self, renewal: &ClaudeRenewal) -> Result<Value, FetchError>;
+    /// DeepSeek's balance for an API key: a plain GET, no model request.
+    fn deepseek(&self, api_key: &str) -> Result<Value, FetchError>;
+    /// Grok Build's weekly pool for its access token, as its `/usage` reads it.
+    fn grok(&self, access_token: &str) -> Result<Value, FetchError>;
 }
 
 /// Anthropic and OpenAI over the network.
@@ -227,6 +251,28 @@ impl UsageApi for Http {
             }
         }
         Ok(body)
+    }
+
+    fn deepseek(&self, api_key: &str) -> Result<Value, FetchError> {
+        let response = call_twice(|| {
+            self.agent
+                .get(DEEPSEEK_BALANCE_URL)
+                .header("Authorization", format!("Bearer {api_key}"))
+                .header("Accept", "application/json")
+                .call()
+        });
+        answer(response, "DeepSeek")
+    }
+
+    fn grok(&self, access_token: &str) -> Result<Value, FetchError> {
+        let response = call_twice(|| {
+            self.agent
+                .get(GROK_BILLING_URL)
+                .header("Authorization", format!("Bearer {access_token}"))
+                .header("User-Agent", "grok-cli")
+                .call()
+        });
+        answer(response, "xAI")
     }
 
     /// Asked once, never twice: an answer lost on the way back may already
@@ -487,6 +533,7 @@ pub fn parse_codex(body: &Value) -> Usage {
         .collect();
     Usage {
         windows,
+        balance: None,
         plan: None,
     }
 }
@@ -549,8 +596,8 @@ fn moment(value: &Value) -> Option<i64> {
     value.as_str().and_then(parse_rfc3339)
 }
 
-const FIVE_HOURS: i64 = 18_000;
-const WEEK: i64 = 604_800;
+pub(crate) const FIVE_HOURS: i64 = 18_000;
+pub(crate) const WEEK: i64 = 604_800;
 /// How far short of its whole length a Codex window may be and still be
 /// taken as not started.
 const IDLE_SLACK: i64 = 60;
@@ -594,6 +641,7 @@ pub fn parse_cursor(body: &Value) -> Usage {
     let Some(percent) = percent.filter(|p| *p >= 0.0) else {
         return Usage {
             windows: Vec::new(),
+            balance: None,
             plan: name,
         };
     };
@@ -621,7 +669,117 @@ pub fn parse_cursor(body: &Value) -> Usage {
             quiet: false,
             idle: false,
         }],
+        balance: None,
         plan: name,
+    }
+}
+
+/// DeepSeek's `/user/balance`: `{is_available, balance_infos: [{currency,
+/// total_balance}]}`, amounts as text. The balance is also a [`BALANCE`]
+/// limit, empty or full: a key with nothing left (DeepSeek says it can't be
+/// used, or lists no money at all) is used up. An answer without
+/// `balance_infos` says nothing.
+pub fn parse_deepseek(body: &Value) -> Option<Usage> {
+    let infos = body.get("balance_infos")?.as_array()?;
+    let balances: Vec<Balance> = infos
+        .iter()
+        .filter_map(|info| {
+            let amount = match info.get("total_balance")? {
+                Value::String(text) => text.trim().parse::<f64>().ok()?,
+                other => other.as_f64()?,
+            };
+            let currency = info.get("currency")?.as_str()?.trim().to_owned();
+            (amount.is_finite() && !currency.is_empty()).then_some(Balance { amount, currency })
+        })
+        .collect();
+    // One currency per account as a rule; of several, one with money in it.
+    let balance = balances
+        .iter()
+        .find(|b| b.amount > 0.0)
+        .or(balances.first())
+        .cloned();
+    let available = body
+        .get("is_available")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let used_up = !available || balance.as_ref().is_none_or(|b| b.amount <= 0.0);
+    Some(Usage {
+        windows: vec![Window {
+            label: BALANCE.into(),
+            percent: if used_up { 100.0 } else { 0.0 },
+            resets_at: None,
+            length_secs: None,
+            quiet: false,
+            idle: false,
+        }],
+        balance,
+        plan: None,
+    })
+}
+
+pub fn deepseek_report(result: Result<Value, FetchError>) -> UsageReport {
+    match result {
+        Ok(body) => parse_deepseek(&body).map_or_else(
+            || UsageReport::Failed("DeepSeek sent no balance".into()),
+            UsageReport::Ok,
+        ),
+        Err(FetchError::Unauthorized) => UsageReport::Unauthorized,
+        Err(FetchError::Other(message)) => UsageReport::Failed(message),
+    }
+}
+
+/// Grok's `/v1/billing`: `config.currentPeriod {start, end}`, the share of
+/// the whole weekly pool used (`creditUsagePercent`) and each product's part
+/// of it (`productUsage[{product, usagePercent}]`). The pool is what runs
+/// out, so it is the weekly limit; the parts only stand in, added up, when
+/// the whole is missing.
+pub fn parse_grok(body: &Value) -> Option<Usage> {
+    let config = body.get("config")?;
+    let parts = || -> Option<f64> {
+        let products = config.get("productUsage")?.as_array()?;
+        let shares: Vec<f64> = products
+            .iter()
+            .filter_map(|p| p.get("usagePercent")?.as_f64())
+            .collect();
+        (!shares.is_empty()).then(|| shares.iter().sum())
+    };
+    let percent = config
+        .get("creditUsagePercent")
+        .and_then(Value::as_f64)
+        .or_else(parts)
+        .filter(|p| p.is_finite() && *p >= 0.0)?;
+    let time = |key: &str| {
+        config
+            .pointer(&format!("/currentPeriod/{key}"))
+            .and_then(moment)
+    };
+    let (start, end) = (time("start"), time("end"));
+    Some(Usage {
+        windows: vec![Window {
+            label: "week".into(),
+            percent,
+            resets_at: end,
+            length_secs: start
+                .zip(end)
+                .map(|(s, e)| e - s)
+                .filter(|l| *l > 0)
+                .or(Some(WEEK)),
+            quiet: false,
+            idle: false,
+        }],
+        balance: None,
+        plan: None,
+    })
+}
+
+pub fn grok_report(result: Result<Value, FetchError>) -> UsageReport {
+    match result {
+        Ok(body) => parse_grok(&body).map_or_else(
+            || UsageReport::Failed("xAI sent no usage".into()),
+            UsageReport::Ok,
+        ),
+        Err(FetchError::Unauthorized) => UsageReport::Unauthorized,
+        Err(FetchError::Other(message)) => UsageReport::Failed(message),
     }
 }
 
@@ -665,6 +823,7 @@ pub fn parse(body: &Value) -> Usage {
     }
     Usage {
         windows,
+        balance: None,
         plan: None,
     }
 }
@@ -714,6 +873,15 @@ impl Usage {
         shown
             .into_iter()
             .map(|w| {
+                if w.label == BALANCE {
+                    // Money, not a share.
+                    return match &self.balance {
+                        Some(b) if w.percent < 100.0 => {
+                            format!("balance {:.2} {}", b.amount, b.currency)
+                        }
+                        _ => "balance used up".into(),
+                    };
+                }
                 let pct = format!("{} {:.0}%", w.label, w.percent);
                 match w.resets_at {
                     Some(at) if at > now_secs => {
@@ -790,6 +958,74 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deepseek_balance_is_read_and_an_empty_one_is_a_used_up_limit() {
+        let funded = serde_json::json!({"is_available": true, "balance_infos": [
+            {"currency": "CNY", "total_balance": "0.00"},
+            {"currency": "USD", "total_balance": "110.00"}]});
+        let usage = parse_deepseek(&funded).unwrap();
+        assert_eq!(
+            (usage.windows[0].label.as_str(), usage.windows[0].percent),
+            (BALANCE, 0.0)
+        );
+        let balance = usage.balance.unwrap();
+        assert_eq!((balance.amount, balance.currency.as_str()), (110.0, "USD"));
+
+        let refused = serde_json::json!({"is_available": false, "balance_infos": [
+            {"currency": "USD", "total_balance": "0.40"}]});
+        assert_eq!(parse_deepseek(&refused).unwrap().windows[0].percent, 100.0);
+        // No money listed at all is none left, not an unreadable answer.
+        let empty = serde_json::json!({"is_available": true, "balance_infos": []});
+        let usage = parse_deepseek(&empty).unwrap();
+        assert_eq!((usage.windows[0].percent, usage.balance), (100.0, None));
+
+        assert!(parse_deepseek(&serde_json::json!({})).is_none());
+        assert!(matches!(
+            deepseek_report(Ok(serde_json::json!({"error": "x"}))),
+            UsageReport::Failed(_)
+        ));
+    }
+
+    #[test]
+    fn a_balance_reads_as_money_in_the_summary() {
+        let funded = serde_json::json!({"is_available": true, "balance_infos": [
+            {"currency": "USD", "total_balance": "12.5"}]});
+        assert_eq!(
+            parse_deepseek(&funded).unwrap().summary(0),
+            "balance 12.50 USD"
+        );
+        let empty = serde_json::json!({"balance_infos": []});
+        assert_eq!(
+            parse_deepseek(&empty).unwrap().summary(0),
+            "balance used up"
+        );
+    }
+
+    #[test]
+    fn grok_weekly_limit_is_the_whole_pool() {
+        let body = serde_json::json!({"config": {
+            "currentPeriod": {"type": "USAGE_PERIOD_TYPE_WEEKLY",
+                "start": "2026-10-29T05:28:04.99+00:00", "end": "2026-11-05T05:28:04.99+00:00"},
+            "creditUsagePercent": 31.0,
+            "productUsage": [{"product": "GrokBuild", "usagePercent": 28.0},
+                {"product": "Grok", "usagePercent": 3.0}]}});
+        let usage = parse_grok(&body).unwrap();
+        let week = &usage.windows[0];
+        assert_eq!((week.label.as_str(), week.percent), ("week", 31.0));
+        assert_eq!(week.length_secs, Some(WEEK));
+        assert_eq!(week.resets_at, parse_rfc3339("2026-11-05T05:28:04Z"));
+
+        // Without the whole, its parts added up.
+        let parts = serde_json::json!({"config": {"productUsage": [
+            {"product": "GrokBuild", "usagePercent": 28.0}, {"product": "Grok", "usagePercent": 2.5}]}});
+        let usage = parse_grok(&parts).unwrap();
+        assert_eq!(usage.windows[0].percent, 30.5);
+        assert_eq!(usage.windows[0].length_secs, Some(WEEK));
+
+        assert!(parse_grok(&serde_json::json!({})).is_none());
+        assert!(parse_grok(&serde_json::json!({"config": {}})).is_none());
+    }
 
     #[test]
     fn cursor_reads_as_one_window_over_its_billing_period() {

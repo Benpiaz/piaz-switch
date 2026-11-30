@@ -4,7 +4,8 @@
 //!
 //! It reads only the usage the app last showed (see [`crate::usage_cache`]):
 //! Claude Code runs it after every response, far too often to ask Anthropic,
-//! and it must answer at once.
+//! and it must answer at once. The five-hour and weekly limits Claude Code
+//! hands it are kept for the app on the way (see [`crate::claude_live`]).
 
 use std::time::Duration;
 
@@ -102,31 +103,36 @@ pub fn line(cache: Option<&Cache>, now: i64) -> String {
         .join("  ")
 }
 
-/// Claude Code writes the session to the command's input. Nothing in it is
-/// needed, but it is read so Claude Code isn't left writing to a closed pipe;
-/// never more than a little of it, and never for long.
-fn drain_stdin() {
+/// Claude Code writes the session to the command's input: read so Claude
+/// Code isn't left writing to a closed pipe, and for the limits in it; never
+/// more than a little of it, and never for long. None when it didn't come.
+fn read_stdin() -> Option<Vec<u8>> {
     use std::io::{IsTerminal, Read};
     if std::io::stdin().is_terminal() {
-        return;
+        return None;
     }
     let (done, wait) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut input = Vec::new();
         let _ = std::io::stdin().take(STDIN_MOST).read_to_end(&mut input);
-        let _ = done.send(());
+        let _ = done.send(input);
     });
-    let _ = wait.recv_timeout(STDIN_WAIT);
+    wait.recv_timeout(STDIN_WAIT).ok()
 }
 
 /// What `statusline` prints.
 pub fn run(host: &dyn Host) -> String {
-    drain_stdin();
+    let input = read_stdin();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    line(usage_cache::load(host).as_ref(), now)
+    let cache = usage_cache::load(host);
+    if let Some(input) = input {
+        // Best effort: the line is shown either way.
+        let _ = crate::claude_live::record(host, &input, cache.as_ref(), now);
+    }
+    line(cache.as_ref(), now)
 }
 
 #[cfg(test)]

@@ -43,6 +43,8 @@ pub fn program_name(provider: ProviderId) -> &'static str {
         ProviderId::Codex => "codex",
         ProviderId::Cursor => "Cursor",
         ProviderId::Antigravity => "Antigravity",
+        ProviderId::DeepSeek => "opencode",
+        ProviderId::Grok => "grok",
     }
 }
 
@@ -134,9 +136,23 @@ pub fn find_in(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 /// Antigravity, only its editor). `home` is the real home directory, where
 /// installers put the tools.
 pub fn find_program(provider: ProviderId, home: &Path) -> Option<PathBuf> {
-    match editor::app(provider) {
-        Some(app) => app.find(home).map(|build| build.path),
-        None => command_in(provider, &search_path(home), home),
+    if let Some(app) = editor::app(provider) {
+        return app.find(home).map(|build| build.path);
+    }
+    match provider {
+        // OpenCode is there for DeepSeek once it has made its database,
+        // wherever OpenCode itself was installed from.
+        ProviderId::DeepSeek => {
+            let xdg = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+            let db = crate::opencode_db::path(home, xdg.as_deref());
+            db.is_file().then_some(db)
+        }
+        // Its installer puts it in `~/.grok/bin`, which need not be on PATH.
+        ProviderId::Grok => command_in(provider, &search_path(home), home).or_else(|| {
+            let bin = home.join(".grok").join("bin");
+            find_in(program_name(provider), &[bin])
+        }),
+        _ => command_in(provider, &search_path(home), home),
     }
 }
 
@@ -159,7 +175,9 @@ fn carried(provider: ProviderId, home: &Path) -> Option<PathBuf> {
     let programs = match provider {
         ProviderId::ClaudeCode => claude_carried(&claude_app_folders(home), home),
         ProviderId::Codex => codex_app_programs(home),
-        ProviderId::Cursor | ProviderId::Antigravity => return None,
+        ProviderId::Cursor | ProviderId::Antigravity | ProviderId::DeepSeek | ProviderId::Grok => {
+            return None
+        }
     };
     newest_runnable(programs)
 }
@@ -376,8 +394,9 @@ pub fn command(provider: ProviderId, program: &Path, dir: &Path, search: &[PathB
                 .env("CODEX_HOME", dir)
                 .current_dir(dir);
         }
-        // Editors don't sign in through a command: see `Session::start`.
-        ProviderId::Cursor | ProviderId::Antigravity => {}
+        // Editors don't sign in through a command, and the tools that sign
+        // in by themselves aren't run: see `Session::start`.
+        ProviderId::Cursor | ProviderId::Antigravity | ProviderId::DeepSeek | ProviderId::Grok => {}
     }
     if let Ok(path) = std::env::join_paths(search) {
         cmd.env("PATH", path);
@@ -407,7 +426,11 @@ pub fn progress(provider: ProviderId, said: &str, since_code: &str) -> Progress 
             wants_code: said.contains("Paste code"),
             refused_code: plain(since_code).contains("Invalid code"),
         },
-        ProviderId::Codex | ProviderId::Cursor | ProviderId::Antigravity => Progress {
+        ProviderId::Codex
+        | ProviderId::Cursor
+        | ProviderId::Antigravity
+        | ProviderId::DeepSeek
+        | ProviderId::Grok => Progress {
             url,
             ..Progress::default()
         },
@@ -619,6 +642,12 @@ impl Session {
             ProviderId::Cursor => Self::in_browser(provider),
             ProviderId::Antigravity => Self::in_editor(provider, home),
             ProviderId::ClaudeCode | ProviderId::Codex => Self::by_command(provider, home),
+            // They sign in by themselves; the login they are left with is
+            // then named (see `ProviderId::signs_in_itself`).
+            ProviderId::DeepSeek | ProviderId::Grok => Err(Error::SignIn(format!(
+                "{} signs in by itself: sign in there, then name that login here",
+                provider.display_name()
+            ))),
         }
     }
 
@@ -861,6 +890,12 @@ pub fn run_in_terminal(provider: ProviderId, home: &Path) -> Result<PrivateDir> 
     if provider.is_editor() {
         return Err(Error::SignIn(format!(
             "add {} accounts in the Piaz Switch window",
+            provider.display_name()
+        )));
+    }
+    if provider.signs_in_itself() {
+        return Err(Error::SignIn(format!(
+            "{} signs in by itself: sign in there, then run `piaz-switch enroll <name> --provider {provider}` without --sign-in",
             provider.display_name()
         )));
     }

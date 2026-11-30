@@ -21,6 +21,11 @@ pub trait Host {
     /// Pitstop's own secure storage (Credential Manager / Keychain via `keyring`).
     fn keystore_get(&self, name: &str) -> Result<Option<String>>;
     fn keystore_set(&self, name: &str, value: &str) -> Result<()>;
+    /// The DeepSeek key OpenCode uses, as the JSON it stores; None when it
+    /// holds none. See [`crate::opencode_db`].
+    fn deepseek_get(&self) -> Result<Option<String>>;
+    /// Make `value` the DeepSeek key OpenCode uses.
+    fn deepseek_set(&self, value: &str) -> Result<()>;
     /// Where editors keep their data: `%APPDATA%` on Windows,
     /// `~/Library/Application Support` on macOS, `~/.config` elsewhere.
     fn app_data(&self) -> PathBuf;
@@ -116,6 +121,15 @@ impl RealHost {
             home_override: Some(home),
         }
     }
+
+    /// OpenCode's database: under a sandboxed home, always its default place.
+    fn opencode_db(&self) -> PathBuf {
+        let xdg = match self.home_override {
+            Some(_) => None,
+            None => std::env::var_os("XDG_DATA_HOME").map(PathBuf::from),
+        };
+        crate::opencode_db::path(&self.home(), xdg.as_deref())
+    }
 }
 
 impl Host for RealHost {
@@ -146,6 +160,14 @@ impl Host for RealHost {
 
     fn vscdb_get(&self, db: &Path, keys: &[&str]) -> Result<Option<BTreeMap<String, String>>> {
         crate::vscdb::get(db, keys)
+    }
+
+    fn deepseek_get(&self) -> Result<Option<String>> {
+        crate::opencode_db::get(&self.opencode_db(), "deepseek")
+    }
+
+    fn deepseek_set(&self, value: &str) -> Result<()> {
+        crate::opencode_db::put(&self.opencode_db(), "deepseek", value)
     }
 
     fn vscdb_put(&self, db: &Path, set: &BTreeMap<String, String>, remove: &[&str]) -> Result<()> {

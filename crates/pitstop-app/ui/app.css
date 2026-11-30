@@ -1051,6 +1051,13 @@
     letter-spacing: -0.01em;
     color: var(--ink);
   }
+  .balance-figure {
+    grid-column: span 2;
+    text-align: left;
+  }
+  .balance-figure.out {
+    color: var(--bad);
+  }
   .meter-figure .unit {
     margin-left: 1px;
     font-size: 11px;

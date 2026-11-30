@@ -120,6 +120,9 @@ pub struct AccountView {
 pub enum UsageView {
     Ok {
         windows: Vec<WindowView>,
+        /// Money left, for a prepaid account (DeepSeek).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        balance: Option<BalanceView>,
     },
     /// The access token has lapsed; switching to the account renews it.
     Expired,
@@ -133,6 +136,13 @@ pub enum UsageView {
         /// No answer came back: offline, or a link too slow to finish the read.
         offline: bool,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BalanceView {
+    pub amount: f64,
+    /// `USD`, `CNY`…
+    pub currency: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -329,7 +339,7 @@ pub fn build<H: Host>(engine: &Engine<H>, input: &Input) -> Snapshot {
         .iter_mut()
         .flat_map(|t| t.accounts.iter_mut())
     {
-        if let Some(UsageView::Ok { windows }) = &mut account.usage {
+        if let Some(UsageView::Ok { windows, .. }) = &mut account.usage {
             for w in windows.iter_mut() {
                 w.percent = crate::duty::used_now(w, input.now);
             }
@@ -360,6 +370,10 @@ impl From<&UsageReport> for UsageView {
     fn from(report: &UsageReport) -> Self {
         match report {
             UsageReport::Ok(usage) => UsageView::Ok {
+                balance: usage.balance.as_ref().map(|b| BalanceView {
+                    amount: b.amount,
+                    currency: b.currency.clone(),
+                }),
                 windows: usage
                     .windows
                     .iter()
@@ -386,7 +400,7 @@ impl From<&UsageReport> for UsageView {
 
 fn windows_of(account: &AccountView) -> Option<&[WindowView]> {
     match &account.usage {
-        Some(UsageView::Ok { windows }) => Some(windows),
+        Some(UsageView::Ok { windows, .. }) => Some(windows),
         _ => None,
     }
 }
@@ -587,11 +601,20 @@ pub fn menu(snapshot: &Snapshot, lang: Lang, clock: &dyn Fn(i64) -> String) -> V
 /// out), or why there are none to show.
 fn account_line(account: &AccountView, lang: Lang, now: i64) -> Option<String> {
     match account.usage.as_ref()? {
-        UsageView::Ok { windows } => {
+        UsageView::Ok { windows, balance } => {
             let parts: Vec<String> = windows
                 .iter()
                 .filter(|w| !w.label.starts_with("week "))
                 .map(|w| {
+                    if w.label == pitstop_core::usage::BALANCE {
+                        // Money left, not a share: the amount while there is some.
+                        return match balance {
+                            Some(b) if w.percent < 100.0 => {
+                                lang.balance_left(b.amount, &b.currency)
+                            }
+                            _ => lang.balance_used_up().to_owned(),
+                        };
+                    }
                     let name = lang.window(&w.label);
                     if w.percent >= 100.0 {
                         let after = w
@@ -702,7 +725,7 @@ mod tests {
     fn ok(windows: Vec<Window>) -> UsageReport {
         UsageReport::Ok(Usage {
             windows,
-            plan: None,
+            ..Usage::default()
         })
     }
 
@@ -780,6 +803,7 @@ mod tests {
         let read = UsageReport::Ok(Usage {
             windows: vec![window("5h", 42.0)],
             plan: Some("Max 5x".into()),
+            ..Usage::default()
         });
         let snapshot = snapshot_of(&engine, &[usage_of("work", read)]);
         let accounts = &claude(&snapshot).accounts;
@@ -804,6 +828,7 @@ mod tests {
         assert_eq!(
             work.usage,
             Some(UsageView::Ok {
+                balance: None,
                 windows: vec![WindowView {
                     label: "5h".into(),
                     percent: 42.0,
@@ -957,6 +982,41 @@ mod tests {
     }
 
     #[test]
+    fn a_deepseek_key_shows_the_money_left_not_a_share() {
+        let engine = Engine::new(FakeHost::new());
+        engine.host().put_deepseek(r#"{"type":3,"key":"sk-a"}"#);
+        engine.enroll(ProviderId::DeepSeek, "main").unwrap();
+        engine.host().put_deepseek(r#"{"type":3,"key":"sk-b"}"#);
+        engine.enroll(ProviderId::DeepSeek, "spare").unwrap();
+        let read = |name: &str, amount: f64, percent: f64| AccountUsage {
+            provider: ProviderId::DeepSeek,
+            name: name.into(),
+            report: UsageReport::Ok(Usage {
+                windows: vec![window(pitstop_core::usage::BALANCE, percent)],
+                balance: Some(pitstop_core::usage::Balance {
+                    amount,
+                    currency: "USD".into(),
+                }),
+                plan: None,
+            }),
+        };
+        let usage = [read("main", 12.5, 0.0), read("spare", 0.0, 100.0)];
+        let snapshot = snapshot_of(&engine, &usage);
+        let lines = menu(&snapshot, Lang::En, &clock);
+        let shown = notes(&lines);
+        assert!(shown.contains(&"balance 12.50 USD"), "{lines:?}");
+        assert!(shown.contains(&"balance used up"), "{lines:?}");
+        let tool = snapshot.tools.iter().find(|t| t.id == "deepseek").unwrap();
+        let Some(UsageView::Ok { balance, .. }) = &tool.accounts[0].usage else {
+            panic!("read");
+        };
+        assert_eq!(balance.as_ref().map(|b| b.amount), Some(12.5));
+        // The window gets the amount beside the limit, as JSON.
+        let json = serde_json::to_value(&tool.accounts[0].usage).unwrap();
+        assert_eq!(json["balance"]["currency"], "USD");
+    }
+
+    #[test]
     fn the_menu_offers_the_suggested_switch_first() {
         let engine = work_and_personal();
         let usage = [
@@ -1000,6 +1060,14 @@ mod tests {
     struct AllTokensAreCs;
 
     impl pitstop_core::usage::UsageApi for AllTokensAreCs {
+        fn deepseek(&self, _: &str) -> Result<serde_json::Value, pitstop_core::usage::FetchError> {
+            Err(pitstop_core::usage::FetchError::Unauthorized)
+        }
+
+        fn grok(&self, _: &str) -> Result<serde_json::Value, pitstop_core::usage::FetchError> {
+            Err(pitstop_core::usage::FetchError::Unauthorized)
+        }
+
         fn claude_profile(
             &self,
             _: &str,
@@ -1128,7 +1196,7 @@ mod tests {
             .find(|a| a.name == "work")
             .unwrap();
         match &work.usage {
-            Some(UsageView::Ok { windows }) => assert_eq!(windows[0].percent, 0.0),
+            Some(UsageView::Ok { windows, .. }) => assert_eq!(windows[0].percent, 0.0),
             other => panic!("{other:?}"),
         }
         assert!(snapshot.suggestions.is_empty());

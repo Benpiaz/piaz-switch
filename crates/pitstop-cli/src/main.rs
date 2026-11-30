@@ -102,7 +102,7 @@ fn parse_provider(s: Option<&str>) -> Result<Option<ProviderId>> {
 fn print_list(state: &State, usage: &[AccountUsage], live: &[(ProviderId, Live)]) {
     if state.accounts.is_empty() {
         println!("No accounts enrolled yet. Park the login a tool is using with:");
-        println!("  piaz-switch enroll <name> --provider claude-code|codex|cursor|antigravity");
+        println!("  piaz-switch enroll <name> --provider claude-code|codex|cursor|antigravity|deepseek|grok");
         println!("or sign in to another account with --sign-in.");
         return;
     }
@@ -523,10 +523,15 @@ fn main() {
                                 replaced.label.as_deref().unwrap_or("an unknown account"),
                             );
                         }
-                        if provider == ProviderId::Codex {
-                            println!(
+                        match provider {
+                            ProviderId::Codex => println!(
                                 "Note: a running Codex keeps the old account until restarted."
-                            );
+                            ),
+                            ProviderId::DeepSeek | ProviderId::Grok => println!(
+                                "Note: {} sessions already running keep the old account; new ones use this one.",
+                                if provider == ProviderId::DeepSeek { "OpenCode" } else { "Grok" }
+                            ),
+                            _ => {}
                         }
                     }
                 }
