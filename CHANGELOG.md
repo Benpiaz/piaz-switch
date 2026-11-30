@@ -3,6 +3,20 @@
 ## [Unreleased]
 
 ### Added
+- Updates install themselves. An installed copy downloads a new version in the
+  background, checks its signature, and installs it once no Piaz Switch window has
+  been open for a minute and no sign-in or switch is running. It then starts again
+  in the tray, with a notification "Piaz Switch updated to …"; your accounts and
+  settings stay as they are. **Settings → Updates → Install updates automatically**
+  turns it off.
+- A new version shows in the window: a banner at the top of Accounts (dismissible
+  per version) and a dot on Settings. When you have to install it yourself
+  (automatic installs off, the portable copy, a Mac copy in a folder only an
+  administrator can change, or an attempt that didn't finish), the
+  update dialog opens once by itself when you open the window, and clicking the
+  "Piaz Switch … is out" notification opens it too.
+- Coming from 0.7.0 or earlier, install this version once with **Install and
+  Restart**; the versions after it install themselves.
 - **DeepSeek keys** (as OpenCode keeps them, in its `opencode.db`). Each key shows its
   balance; one with no money left counts as used up, so you're told and offered
   another key. A key is known by a hash of it and shown by its last four characters.

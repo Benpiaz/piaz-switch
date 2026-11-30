@@ -486,6 +486,21 @@
   .nav-item[aria-current="page"] svg {
     color: var(--accent);
   }
+  .nav-item {
+    position: relative;
+  }
+  .nav-item .nav-dot, .app.collapsed .nav-item .nav-dot {
+    position: absolute;
+    top: 6px;
+    left: 21px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--surface-base);
+    opacity: 1;
+    pointer-events: none;
+  }
   .brand {
     display: flex;
     flex: 1;
@@ -1741,6 +1756,9 @@
   }
   .switch.on::after {
     transform: translateX(16px);
+  }
+  .switch:disabled {
+    opacity: 0.4;
   }
   .menu {
     position: fixed;

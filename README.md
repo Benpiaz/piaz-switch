@@ -135,13 +135,19 @@ Codex app from the Microsoft Store is enough: Piaz Switch signs in with the `cod
 the app carries inside it. A `codex` command installed by itself (the CLI), if there
 is one, still comes first. On macOS it also looks inside `Codex.app`.
 
-**Updates.** From 0.3.0 on, the app looks for a new version every few hours and
-says when there is one (a notification, and an item at the top of the tray menu).
-**Install and Restart** downloads it, checks that it was signed by this project's
-release key, installs it and starts it again; your accounts and settings stay as
-they are. Nothing installs without your click, and **Settings → Updates** can turn
-the checks off or run one now. The portable zip can't replace itself: it offers the
-download page instead. Versions before 0.3.0 have no updater, so get 0.3.0 once by hand.
+**Updates.** The app looks for a new version every few hours. From the version after
+0.7.0 on, an installed copy downloads it in the background, checks that it was signed
+by this project's release key, and installs it by itself once no Piaz Switch window has
+been open for a minute and no sign-in or switch is running. It then starts again in the
+tray and says it was updated; your accounts and settings stay as they are. While a new
+version waits, the Accounts pane shows it in a banner and Settings gets a dot.
+**Settings → Updates** can turn automatic installs off (then a notification, the banner
+and **Install and Restart** leave it to you), turn the checks off, or run one now. The
+portable zip can't replace itself: it offers the download page instead. On a Mac, a copy
+in a folder only an administrator can change installs on your click, as macOS asks for
+the administrator password. Up to 0.7.0,
+the app only installs on your click, so the first version that updates by itself is
+installed once that way. Versions before 0.3.0 have no updater, so get 0.3.0 once by hand.
 
 ## How it works
 
