@@ -2578,6 +2578,128 @@ mod tests {
         assert_eq!(state.accounts[0].label.as_deref(), Some("a@x.com"));
     }
 
+    /// [`agy_signed_in_as_a`], then T3 Code's Antigravity signed in to b@x.com
+    /// (agy's own `--login`) and that enrolled as `b`.
+    fn agy_a_and_b() -> Engine<FakeHost> {
+        use crate::provider::antigravity_cli::{tests::login, token_path};
+        let engine = agy_signed_in_as_a();
+        let host = engine.host();
+        host.put_file(token_path(host), login("b@x.com", "fake-refresh-b1"));
+        engine.enroll(ProviderId::AntigravityCli, "b").unwrap();
+        engine
+    }
+
+    fn agy_live(engine: &Engine<FakeHost>) -> Vec<u8> {
+        let host = engine.host();
+        host.file(&crate::provider::antigravity_cli::token_path(host))
+            .unwrap()
+    }
+
+    #[test]
+    fn an_agy_switch_parks_the_login_in_use_as_agy_last_wrote_it() {
+        use crate::provider::antigravity_cli::{tests::login, token_path};
+        let engine = agy_a_and_b();
+        let host = engine.host();
+        let a = vault::load(host, &vault_id(ProviderId::AntigravityCli, "a")).unwrap();
+        // agy renewed b's tokens since b was enrolled
+        let renewed = login("b@x.com", "fake-refresh-b2");
+        host.put_file(token_path(host), renewed.clone());
+
+        assert!(matches!(
+            engine
+                .switch("a", Some(ProviderId::AntigravityCli))
+                .unwrap(),
+            SwitchOutcome::Switched { replaced: None, .. }
+        ));
+        assert_eq!(agy_live(&engine), a);
+        assert_eq!(
+            vault::load(host, &vault_id(ProviderId::AntigravityCli, "b")).unwrap(),
+            renewed.as_bytes()
+        );
+        assert_eq!(
+            engine.live(ProviderId::AntigravityCli).unwrap(),
+            Live::Account("a".into())
+        );
+
+        // and back: b's renewed login goes in use, a's is parked again
+        engine
+            .switch("b", Some(ProviderId::AntigravityCli))
+            .unwrap();
+        assert_eq!(agy_live(&engine), renewed.as_bytes());
+    }
+
+    #[test]
+    fn a_login_a_running_agy_wrote_back_is_seen_as_its_owners() {
+        use crate::provider::antigravity_cli::{tests::login, token_path};
+        let engine = agy_a_and_b();
+        engine
+            .switch("a", Some(ProviderId::AntigravityCli))
+            .unwrap();
+        // a running agy still holding b's tokens renews and writes them back
+        let host = engine.host();
+        host.put_file(token_path(host), login("b@x.com", "fake-refresh-b3"));
+        assert_eq!(
+            engine.live(ProviderId::AntigravityCli).unwrap(),
+            Live::Account("b".into())
+        );
+        // a switch to a is not taken as made already: b's login is parked
+        engine
+            .switch("a", Some(ProviderId::AntigravityCli))
+            .unwrap();
+        assert_eq!(
+            engine.live(ProviderId::AntigravityCli).unwrap(),
+            Live::Account("a".into())
+        );
+        let parked_b = vault::load(host, &vault_id(ProviderId::AntigravityCli, "b")).unwrap();
+        assert_eq!(parked_b, login("b@x.com", "fake-refresh-b3").as_bytes());
+    }
+
+    #[test]
+    fn an_agy_switch_leaves_claude_code_and_codex_as_they_were() {
+        use crate::provider::codex::Codex;
+        let engine = agy_a_and_b();
+        let host = engine.host();
+        sign_in_as(host, TOKEN_A, "a@x.com");
+        host.put_file(
+            Codex::auth_path(host),
+            r#"{"tokens":{"access_token":"fake-codex","account_id":"acc-1"}}"#,
+        );
+        let paths = [
+            ClaudeCode::credentials_path(host),
+            ClaudeCode::config_path(host),
+            Codex::auth_path(host),
+        ];
+        let before: Vec<_> = paths.iter().map(|p| host.file(p)).collect();
+
+        engine
+            .switch("a", Some(ProviderId::AntigravityCli))
+            .unwrap();
+        engine
+            .switch("b", Some(ProviderId::AntigravityCli))
+            .unwrap();
+
+        let after: Vec<_> = paths.iter().map(|p| host.file(p)).collect();
+        assert_eq!(after, before);
+        assert!(before.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn an_agy_switch_never_asks_whether_agy_is_running() {
+        let engine = agy_a_and_b();
+        // were it asked, agy would be said to be running
+        engine
+            .host()
+            .set_editor_open(ProviderId::AntigravityCli, true);
+        engine
+            .switch("a", Some(ProviderId::AntigravityCli))
+            .unwrap();
+        assert_eq!(
+            engine.live(ProviderId::AntigravityCli).unwrap(),
+            Live::Account("a".into())
+        );
+        assert_eq!(engine.host().asked_running(), Vec::<ProviderId>::new());
+    }
+
     // ---- editors
 
     fn cursor_login(sub: &str, email: &str) -> Vec<u8> {

@@ -21,6 +21,8 @@ pub struct FakeHost {
     vscdbs: RefCell<BTreeMap<PathBuf, BTreeMap<String, String>>>,
     /// Editors open now.
     open_editors: RefCell<Vec<crate::ProviderId>>,
+    /// Every tool asked whether it is running, in order.
+    asked_running: RefCell<Vec<crate::ProviderId>>,
     /// Paths that differ only in case are one file, as on Windows and macOS.
     fold_case: bool,
 }
@@ -84,6 +86,11 @@ impl FakeHost {
         }
     }
 
+    /// The tools asked about by [`Host::editor_running`], in order.
+    pub fn asked_running(&self) -> Vec<crate::ProviderId> {
+        self.asked_running.borrow().clone()
+    }
+
     /// Everything an editor's database holds.
     pub fn vscdb(&self, db: &Path) -> Option<BTreeMap<String, String>> {
         self.vscdbs.borrow().get(db).cloned()
@@ -134,6 +141,7 @@ impl Host for FakeHost {
     }
 
     fn editor_running(&self, provider: crate::ProviderId) -> bool {
+        self.asked_running.borrow_mut().push(provider);
         self.open_editors.borrow().contains(&provider)
     }
 
