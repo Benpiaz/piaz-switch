@@ -373,10 +373,9 @@ To refresh the shipped table: `cargo run -p pitstop-core --example update-prices
   switched yet; Piaz Switch never opens, closes or signs in to that app. The `agy`
   T3 Code runs keeps its login in a file, and is switched as Antigravity (T3 Code).
   A folder the Antigravity 2 installer put that app into, beside an older editor,
-  runs the app
-  from every program in it, so it doesn't count as Antigravity IDE. Where the app
-  goes by the same program name as your editor, Piaz Switch counts it as the editor
-  being open and leaves closing it to you.
+  runs the app from every program in it, so it doesn't count as Antigravity IDE.
+  Where the app goes by the same program name as your editor, Piaz Switch counts it
+  as the editor being open and leaves closing it to you.
 - For Antigravity (T3 Code), only T3 Code's default Antigravity is switched, and it
   shows no limits yet. A switch writes the login file and doesn't stop `agy`, so a T3
   Code thread already running may keep the old account until it is restarted. A switch

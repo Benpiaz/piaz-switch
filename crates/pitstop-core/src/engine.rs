@@ -2628,6 +2628,31 @@ mod tests {
         assert_eq!(agy_live(&engine), renewed.as_bytes());
     }
 
+    /// A login that names nobody is taken as the account in use by the
+    /// record, as for every tool: it is parked there, never written over.
+    #[test]
+    fn a_login_in_a_shape_not_known_is_parked_not_lost() {
+        use crate::provider::antigravity_cli::token_path;
+        let engine = agy_a_and_b();
+        let host = engine.host();
+        // a newer agy keeps b's login another way
+        let unknown = r#"{"credentials":"fake-new-shape"}"#;
+        host.put_file(token_path(host), unknown.to_owned());
+
+        engine
+            .switch_keeping_unmanaged("a", Some(ProviderId::AntigravityCli))
+            .unwrap();
+        assert_eq!(
+            vault::load(host, &vault_id(ProviderId::AntigravityCli, "b")).unwrap(),
+            unknown.as_bytes()
+        );
+        // and it goes back in use as it was
+        engine
+            .switch("b", Some(ProviderId::AntigravityCli))
+            .unwrap();
+        assert_eq!(agy_live(&engine), unknown.as_bytes());
+    }
+
     #[test]
     fn a_login_a_running_agy_wrote_back_is_seen_as_its_owners() {
         use crate::provider::antigravity_cli::{tests::login, token_path};

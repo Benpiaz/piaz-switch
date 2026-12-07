@@ -55,8 +55,8 @@ pub fn token_path(host: &dyn Host) -> PathBuf {
     token_path_in(&profile_dir(host))
 }
 
-/// The login in a token file: an object whose `token.refresh_token` is a
-/// non-empty string. Anything else is not a login.
+/// The login in a token file, as agy 1.5 keeps it: an object whose
+/// `token.refresh_token` is a non-empty string.
 fn login(blob: &[u8]) -> Option<Value> {
     let all: Value = serde_json::from_slice(blob).ok()?;
     all.get("token")
@@ -64,11 +64,31 @@ fn login(blob: &[u8]) -> Option<Value> {
         .map(|_| all)
 }
 
-fn read_login(host: &dyn Host, path: &Path) -> Result<Option<ActiveCredential>> {
+/// Whether a token file holds a login, known here or not. agy's own shape
+/// (a `token` object) holds one only as a [`login`]: without a refresh token
+/// agy could renew, it is signed out. Any other object with something in it
+/// is a login in a shape not known here (a newer agy's, say): nobody's by
+/// name, but never to be written over as if the file were empty.
+fn holds_something(blob: &[u8]) -> bool {
+    let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(blob) else {
+        return false;
+    };
+    match fields.get("token") {
+        Some(Value::Object(_)) => login(blob).is_some(),
+        _ => !fields.is_empty(),
+    }
+}
+
+/// The file at `path` as a credential, when `counts` says it is one.
+fn read_file(
+    host: &dyn Host,
+    path: &Path,
+    counts: impl Fn(&[u8]) -> bool,
+) -> Result<Option<ActiveCredential>> {
     let Some(blob) = host.read(path)? else {
         return Ok(None);
     };
-    if login(&blob).is_none() {
+    if !counts(&blob) {
         return Ok(None);
     }
     Ok(Some(ActiveCredential {
@@ -82,13 +102,16 @@ impl Provider for AntigravityCli {
         ProviderId::AntigravityCli
     }
 
+    /// Whatever the file holds is someone's login, known by name or not, so
+    /// a switch parks it or asks before it replaces it.
     fn read_active(&self, host: &dyn Host) -> Result<Option<ActiveCredential>> {
-        read_login(host, &token_path(host))
+        read_file(host, &token_path(host), holds_something)
     }
 
-    /// Only the login file, and only where T3 Code has set Antigravity up.
+    /// Only the login file, and only where T3 Code has set Antigravity up. A
+    /// parked login goes back as it was read, whatever its shape.
     fn write_active(&self, host: &dyn Host, blob: &[u8]) -> Result<()> {
-        if login(blob).is_none() {
+        if !holds_something(blob) {
             return Err(Error::InvalidData(format!(
                 "not an {} login",
                 ProviderId::AntigravityCli.display_name()
@@ -115,9 +138,10 @@ impl Provider for AntigravityCli {
     }
 
     /// `agy acp --login` with `dir` as its `--gemini-dir` leaves the login in
-    /// the same place under it.
+    /// the same place under it. Only a login agy can renew is an account
+    /// added.
     fn read_signed_in(&self, host: &dyn Host, dir: &Path) -> Result<Option<ActiveCredential>> {
-        read_login(host, &token_path_in(dir))
+        read_file(host, &token_path_in(dir), |blob| login(blob).is_some())
     }
 
     /// Nothing is left outside `dir`.
@@ -186,23 +210,77 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_file_that_is_not_a_login_reads_as_none() {
+    fn a_file_that_holds_nothing_reads_as_signed_out() {
         let host = FakeHost::new();
         assert!(AntigravityCli.read_active(&host).unwrap().is_none());
-        for not_a_login in [
+        for nothing in [
+            "".to_owned(),
+            "   ".to_owned(),
             "not json".to_owned(),
             "[]".to_owned(),
-            r#"{"token":{"access_token":"fake"}}"#.to_owned(),
-            r#"{"token":{"refresh_token":42}}"#.to_owned(),
+            "{}".to_owned(),
+            "null".to_owned(),
+            // agy's own shape with no login agy could renew: signed out
             login("a@x.com", ""),
             login("a@x.com", "   "),
+            r#"{"token":{}}"#.to_owned(),
+            r#"{"token":{"refresh_token":null}}"#.to_owned(),
+            r#"{"token":{"refresh_token":42}}"#.to_owned(),
+            r#"{"token":{"access_token":"fake"}}"#.to_owned(),
         ] {
-            host.put_file(token_path(&host), not_a_login.clone());
+            host.put_file(token_path(&host), nothing.clone());
             assert!(
                 AntigravityCli.read_active(&host).unwrap().is_none(),
-                "{not_a_login}"
+                "{nothing}"
             );
         }
+    }
+
+    /// A newer agy may keep its login in another shape: that is still the
+    /// only copy of someone's login, so it is one nobody knows, never nothing.
+    #[test]
+    fn a_file_in_a_shape_not_known_is_a_login_nobody_knows() {
+        let host = FakeHost::new();
+        for unknown in [
+            r#"{"credentials":"fake-new-shape"}"#.to_owned(),
+            r#"{"token":"fake-new-shape","account":"a@x.com"}"#.to_owned(),
+        ] {
+            host.put_file(token_path(&host), unknown.clone());
+            let live = AntigravityCli.read_active(&host).unwrap().unwrap();
+            assert_eq!(live.blob, unknown.as_bytes(), "{unknown}");
+            assert_eq!(live.details, Details::default(), "{unknown}");
+        }
+    }
+
+    #[test]
+    fn a_parked_login_in_a_shape_not_known_goes_back_as_it_was() {
+        let host = FakeHost::new();
+        host.put_dir(profile_dir(&host));
+        let unknown = r#"{"credentials":"fake-new-shape"}"#;
+        AntigravityCli
+            .write_active(&host, unknown.as_bytes())
+            .unwrap();
+        assert_eq!(host.file(&token_path(&host)).unwrap(), unknown.as_bytes());
+        for nothing in ["", "not json", "[]", "{}"] {
+            assert!(
+                AntigravityCli
+                    .write_active(&host, nothing.as_bytes())
+                    .is_err(),
+                "{nothing}"
+            );
+        }
+        assert_eq!(host.file(&token_path(&host)).unwrap(), unknown.as_bytes());
+    }
+
+    #[test]
+    fn a_private_sign_in_that_left_no_login_agy_could_renew_added_nothing() {
+        let host = FakeHost::new();
+        let dir = Path::new("/tmp/pitstop-signin-agy");
+        host.put_file(
+            token_path_in(dir),
+            r#"{"token":{"access_token":"fake"}}"#.to_owned(),
+        );
+        assert!(AntigravityCli.read_signed_in(&host, dir).unwrap().is_none());
     }
 
     #[test]
