@@ -443,6 +443,12 @@ impl Lang {
                 format!("Piaz Switch didn't find {tool} on this computer.")
             }
             (Lang::Vi, "editorMissing") => format!("Piaz Switch không thấy {tool} trên máy này."),
+            (Lang::En, "t3AntigravityMissing") => {
+                "Piaz Switch found no Antigravity from T3 Code. Open T3 Code and turn Antigravity on there.".to_owned()
+            }
+            (Lang::Vi, "t3AntigravityMissing") => {
+                "Piaz Switch không thấy Antigravity của T3 Code. Hãy mở T3 Code và bật Antigravity trong đó.".to_owned()
+            }
             (Lang::En, "editorStillOpen" | "editorCloseYourself") => {
                 format!("{tool} is open. Close it, then switch again.")
             }
@@ -487,5 +493,21 @@ pub fn duration(secs: i64) -> String {
         (0, 0) => format!("{}m", m.max(1)),
         (0, _) => format!("{h}h {m:02}m"),
         _ => format!("{d}d {h}h"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_jump_list_switch_t3_code_cannot_take_says_what_to_do_in_both_languages() {
+        let tool = "Antigravity (T3 Code)";
+        let message = "English words from the switch";
+        for lang in [Lang::En, Lang::Vi] {
+            let why = lang.switch_failed_why("t3AntigravityMissing", "ben", tool, message);
+            assert_ne!(why, message, "{lang:?}");
+            assert!(why.contains("T3 Code"), "{lang:?}");
+        }
     }
 }

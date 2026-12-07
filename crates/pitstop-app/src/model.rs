@@ -1201,4 +1201,74 @@ mod tests {
         }
         assert!(snapshot.suggestions.is_empty());
     }
+
+    /// T3 Code's agy signed in to `email`, with a made-up token.
+    fn agy_signed_in_as(host: &FakeHost, email: &str) {
+        use pitstop_core::provider::antigravity_cli;
+        host.put_dir(antigravity_cli::profile_dir(host));
+        host.put_file(
+            antigravity_cli::token_path(host),
+            format!(
+                r#"{{"token":{{"access_token":"MADE-UP-A-{email}","token_type":"Bearer","refresh_token":"MADE-UP-R-{email}","expiry":"2026-12-07T15:09:23+07:00","expires_in":3599}},"auth_method":"consumer","id_token_email":"{email}"}}"#
+            ),
+        );
+    }
+
+    #[test]
+    fn antigravity_in_t3_code_shows_its_accounts_with_no_limits_and_nothing_wrong() {
+        let engine = Engine::new(FakeHost::new());
+        agy_signed_in_as(engine.host(), "first@example.com");
+        engine.enroll(ProviderId::AntigravityCli, "first").unwrap();
+        agy_signed_in_as(engine.host(), "second@example.com");
+        engine.enroll(ProviderId::AntigravityCli, "second").unwrap();
+        // What a usage read answers for it: nothing to read, and no error.
+        let none = |name: &str| AccountUsage {
+            provider: ProviderId::AntigravityCli,
+            name: name.into(),
+            report: UsageReport::Ok(Usage::default()),
+        };
+        let snapshot = snapshot_of(&engine, &[none("first"), none("second")]);
+        let tool = snapshot
+            .tools
+            .iter()
+            .find(|t| t.id == "antigravity-cli")
+            .unwrap();
+        assert_eq!(tool.name, "Antigravity (T3 Code)");
+        let shown: Vec<(&str, Option<&str>, bool)> = tool
+            .accounts
+            .iter()
+            .map(|a| (a.name.as_str(), a.label.as_deref(), a.in_use))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("first", Some("first@example.com"), false),
+                ("second", Some("second@example.com"), true),
+            ]
+        );
+        assert!(snapshot.suggestions.is_empty());
+
+        let lines = menu(&snapshot, Lang::En, &clock);
+        assert!(lines.contains(&MenuLine::Account {
+            id: "use|antigravity-cli|first".into(),
+            title: "first".into(),
+            checked: false,
+        }));
+        assert!(lines.contains(&MenuLine::Account {
+            id: "use|antigravity-cli|second".into(),
+            title: "second".into(),
+            checked: true,
+        }));
+        // No limit line under either, and no "unavailable".
+        assert_eq!(notes(&lines), ["Updated 23:58"], "{lines:?}");
+
+        let look = crate::tray_look::look(&snapshot);
+        assert!(!look.attention);
+        assert_eq!(look.level, crate::tray_look::Level::Unlit);
+        assert_eq!(
+            crate::tray_look::tooltip(&snapshot, Lang::En),
+            "Piaz Switch
+second"
+        );
+    }
 }

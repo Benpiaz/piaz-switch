@@ -1215,6 +1215,11 @@ function closeMenu() {
 const EDITORS = ["cursor", "antigravity"];
 const isEditor = (id) => EDITORS.includes(id);
 
+/** Antigravity as T3 Code runs it (agy): a command line, not the editor. It
+ * prints Google's sign-in address rather than opening a browser, and reads
+ * the code Google shows; Piaz Switch opens the address once. */
+const T3_AGY = "antigravity-cli";
+
 /** The tools that sign in by themselves, and the program that does: Piaz
  * Switch names the login they are left with rather than signing in. */
 const SIGNS_IN_ITSELF = { deepseek: "OpenCode", grok: "Grok" };
@@ -1267,7 +1272,9 @@ function noticeSwitched(result) {
       ? t(result.restarted ? "editorReopened" : "editorNextOpen", { tool: toolName })
       : result.provider === "codex"
         ? t("codexRestart")
-        : SIGNS_IN_ITSELF[result.provider]
+        : result.provider === T3_AGY
+          ? t("t3ThreadsFollow")
+          : SIGNS_IN_ITSELF[result.provider]
           ? t("newSessionsFollow", { program: SIGNS_IN_ITSELF[result.provider] })
           : t("claudeFollows"),
   ];
@@ -1548,7 +1555,7 @@ const DIALOGS = {
                 type: "text",
                 "data-field": "code",
                 value: d.code || "",
-                placeholder: t("codePrompt"),
+                placeholder: t(d.provider === T3_AGY ? "codePromptAgy" : "codePrompt"),
                 spellcheck: "false",
                 autocomplete: "off",
                 oninput: (event) => {
@@ -1566,8 +1573,9 @@ const DIALOGS = {
             d.refused ? h("p", { class: "hint invalid", text: t("codeRefused", { tool: toolName }) }) : null,
           ]
         : null;
-      const how = { codex: "signingInCodex", cursor: "signingInCursor", antigravity: "signingInAntigravity" }[d.provider] || "signingInClaude";
-      const message = d.again && !isEditor(d.provider) ? t("signingInAgain", { email: d.email || d.name }) : t(how, { email: d.email || d.name });
+      const how = { codex: "signingInCodex", cursor: "signingInCursor", antigravity: "signingInAntigravity", [T3_AGY]: "signingInAgy" }[d.provider] || "signingInClaude";
+      const message =
+        d.again && !isEditor(d.provider) ? t(d.provider === T3_AGY ? "signingInAgainAgy" : "signingInAgain", { email: d.email || d.name }) : t(how, { email: d.email || d.name });
       return [
         sheetHead(t("signingInTitle", { tool: toolName }), message),
         h(
@@ -1627,8 +1635,8 @@ const DIALOGS = {
       sheetHead(
         d.again ? t("signInAgainTitle", { name: d.name }) : choice ? t("addTitle") : t("addTitleFor", { tool: toolName }),
         d.again
-          ? t(d.provider === "antigravity" ? "signInAgainAntigravity" : "signInAgainMessage", { email: d.email || d.name })
-          : t({ cursor: "addMessageCursor", antigravity: "addMessageAntigravity", deepseek: "addMessageDeepseek", grok: "addMessageGrok" }[d.provider] || "addMessage"),
+          ? t({ antigravity: "signInAgainAntigravity", [T3_AGY]: "signInAgainAgy" }[d.provider] || "signInAgainMessage", { email: d.email || d.name })
+          : t({ cursor: "addMessageCursor", antigravity: "addMessageAntigravity", [T3_AGY]: "addMessageAgy", deepseek: "addMessageDeepseek", grok: "addMessageGrok" }[d.provider] || "addMessage"),
       ),
       h(
         "div",
@@ -1653,9 +1661,21 @@ const DIALOGS = {
             ],
         missing.map((x) =>
           // Antigravity counts only as its editor: say so, since the Antigravity 2 app may be there.
-          h("p", { class: "footnote", text: x.id === "antigravity" ? t("appMissingAntigravity") : isEditor(x.id) ? t("appMissing", { tool: x.name }) : t("toolMissing", { tool: x.name, program: x.id === "codex" ? "codex" : "claude" }) }),
+          h("p", {
+            class: "footnote",
+            text:
+              x.id === "antigravity"
+                ? t("appMissingAntigravity")
+                : x.id === T3_AGY
+                  ? t("toolMissingAgy")
+                  : isEditor(x.id)
+                    ? t("appMissing", { tool: x.name })
+                    : t("toolMissing", { tool: x.name, program: x.id === "codex" ? "codex" : "claude" }),
+          }),
         ),
-        d.again || self ? null : h("p", { class: "footnote", text: isEditor(d.provider) ? t("addWarningEditor", { tool: toolName }) : t("addWarning") }),
+        d.again || self
+          ? null
+          : h("p", { class: "footnote", text: isEditor(d.provider) ? t("addWarningEditor", { tool: toolName }) : d.provider === T3_AGY ? t("addWarningEditor", { tool: "T3 Code" }) : t("addWarning") }),
       ),
       failureBox(d.again ? t("couldntSignIn", { name: d.name }) : t("couldntAdd", { name: d.name.trim() }), d.error),
       buttons(
@@ -2617,6 +2637,8 @@ function checkText(check) {
   const title = known !== "check_" + k ? known : t(`check_${check.id}_failed`, p);
   const sub = t("checkHelp_" + k, p);
   let detail = sub !== "checkHelp_" + k ? sub : "";
+  // T3 Code keeps its own agy: installing one, or PATH, isn't the way.
+  if (check.group === T3_AGY && k === "program_notFound") detail = t("checkHelpAgyNotFound");
   if (!detail && check.level !== "ok") detail = t("checkCode", p);
   if (!detail && check.id === "program") detail = check.subject || "";
   if (!detail && check.id === "folder") detail = check.subject || "";
