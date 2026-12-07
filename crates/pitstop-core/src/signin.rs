@@ -43,6 +43,7 @@ pub fn program_name(provider: ProviderId) -> &'static str {
         ProviderId::Codex => "codex",
         ProviderId::Cursor => "Cursor",
         ProviderId::Antigravity => "Antigravity",
+        ProviderId::AntigravityCli => "agy",
         ProviderId::DeepSeek => "opencode",
         ProviderId::Grok => "grok",
     }
@@ -175,9 +176,11 @@ fn carried(provider: ProviderId, home: &Path) -> Option<PathBuf> {
     let programs = match provider {
         ProviderId::ClaudeCode => claude_carried(&claude_app_folders(home), home),
         ProviderId::Codex => codex_app_programs(home),
-        ProviderId::Cursor | ProviderId::Antigravity | ProviderId::DeepSeek | ProviderId::Grok => {
-            return None
-        }
+        ProviderId::Cursor
+        | ProviderId::Antigravity
+        | ProviderId::AntigravityCli
+        | ProviderId::DeepSeek
+        | ProviderId::Grok => return None,
     };
     newest_runnable(programs)
 }
@@ -396,7 +399,11 @@ pub fn command(provider: ProviderId, program: &Path, dir: &Path, search: &[PathB
         }
         // Editors don't sign in through a command, and the tools that sign
         // in by themselves aren't run: see `Session::start`.
-        ProviderId::Cursor | ProviderId::Antigravity | ProviderId::DeepSeek | ProviderId::Grok => {}
+        ProviderId::Cursor
+        | ProviderId::Antigravity
+        | ProviderId::AntigravityCli
+        | ProviderId::DeepSeek
+        | ProviderId::Grok => {}
     }
     if let Ok(path) = std::env::join_paths(search) {
         cmd.env("PATH", path);
@@ -429,6 +436,7 @@ pub fn progress(provider: ProviderId, said: &str, since_code: &str) -> Progress 
         ProviderId::Codex
         | ProviderId::Cursor
         | ProviderId::Antigravity
+        | ProviderId::AntigravityCli
         | ProviderId::DeepSeek
         | ProviderId::Grok => Progress {
             url,
@@ -646,6 +654,10 @@ impl Session {
             // then named (see `ProviderId::signs_in_itself`).
             ProviderId::DeepSeek | ProviderId::Grok => Err(Error::SignIn(format!(
                 "{} signs in by itself: sign in there, then name that login here",
+                provider.display_name()
+            ))),
+            ProviderId::AntigravityCli => Err(Error::SignIn(format!(
+                "{} can't sign in from Piaz Switch yet",
                 provider.display_name()
             ))),
         }

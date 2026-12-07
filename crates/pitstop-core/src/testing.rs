@@ -1,7 +1,7 @@
 //! In-memory [`Host`] for tests. No real IO, no real keystore.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
@@ -10,6 +10,8 @@ use crate::host::Host;
 #[derive(Default)]
 pub struct FakeHost {
     files: RefCell<BTreeMap<PathBuf, Vec<u8>>>,
+    /// Directories made by [`FakeHost::put_dir`]; a file's folders exist too.
+    dirs: RefCell<BTreeSet<PathBuf>>,
     keychain: RefCell<BTreeMap<String, String>>,
     keystore: RefCell<BTreeMap<String, String>>,
     fail_writes: RefCell<BTreeMap<PathBuf, u32>>,
@@ -47,6 +49,12 @@ impl FakeHost {
     pub fn put_file(&self, path: impl Into<PathBuf>, bytes: impl Into<Vec<u8>>) {
         let key = self.key(&path.into());
         self.files.borrow_mut().insert(key, bytes.into());
+    }
+
+    /// An empty directory at `path`.
+    pub fn put_dir(&self, path: impl Into<PathBuf>) {
+        let key = self.key(&path.into());
+        self.dirs.borrow_mut().insert(key);
     }
 
     pub fn file(&self, path: &Path) -> Option<Vec<u8>> {
@@ -172,6 +180,13 @@ impl Host for FakeHost {
             .filter(|p| p.parent() == Some(self.key(path).as_path()))
             .cloned()
             .collect())
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        let key = self.key(path);
+        let holds = |p: &PathBuf| p != &key && p.starts_with(&key);
+        self.dirs.borrow().iter().any(|d| d == &key || holds(d))
+            || self.files.borrow().keys().any(holds)
     }
 
     fn keychain_get(&self, service: &str) -> Result<Option<String>> {

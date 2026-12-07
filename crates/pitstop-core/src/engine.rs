@@ -880,6 +880,8 @@ impl Request {
                         )
                     }),
             )),
+            // No quota is read for it: known as none, without asking anyone.
+            ProviderId::AntigravityCli => Ok(Request::Known(UsageReport::Ok(Default::default()))),
         }
     }
 
@@ -2548,6 +2550,32 @@ mod tests {
         engine.switch("a", Some(ProviderId::Grok)).unwrap();
         let live = String::from_utf8(engine.host().file(&path).unwrap()).unwrap();
         assert!(live.contains("a@x.com"));
+    }
+
+    // ---- Antigravity in T3 Code
+
+    /// T3 Code's Antigravity signed in to a@x.com and enrolled as `a`.
+    fn agy_signed_in_as_a() -> Engine<FakeHost> {
+        use crate::provider::antigravity_cli::{profile_dir, tests::login, token_path};
+        let host = FakeHost::new();
+        host.put_dir(profile_dir(&host));
+        host.put_file(token_path(&host), login("a@x.com", "fake-refresh-a1"));
+        let engine = Engine::new(host);
+        engine.enroll(ProviderId::AntigravityCli, "a").unwrap();
+        engine
+    }
+
+    #[test]
+    fn antigravity_in_t3_code_has_no_quota_and_asks_nobody() {
+        let engine = agy_signed_in_as_a();
+        let api = FakeApi::new();
+        let all = engine.usage(&api).unwrap();
+        assert_eq!(report_for(&all, "a"), &UsageReport::Ok(Default::default()));
+        assert!(api.seen.lock().unwrap().is_empty());
+        assert!(api.profiled.lock().unwrap().is_empty());
+        let state = engine.state().unwrap();
+        assert_eq!(state.accounts[0].plan, None);
+        assert_eq!(state.accounts[0].label.as_deref(), Some("a@x.com"));
     }
 
     // ---- editors

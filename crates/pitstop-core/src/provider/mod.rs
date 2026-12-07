@@ -1,4 +1,5 @@
 pub mod antigravity;
+pub mod antigravity_cli;
 pub mod claude_code;
 pub mod codex;
 pub mod cursor;
@@ -22,6 +23,9 @@ pub enum ProviderId {
     Cursor,
     #[serde(rename = "antigravity")]
     Antigravity,
+    /// Antigravity's command line, `agy`, as T3 Code runs it.
+    #[serde(rename = "antigravity-cli")]
+    AntigravityCli,
     /// A DeepSeek API key, as OpenCode keeps it.
     #[serde(rename = "deepseek")]
     DeepSeek,
@@ -31,11 +35,12 @@ pub enum ProviderId {
 }
 
 impl ProviderId {
-    pub const ALL: [ProviderId; 6] = [
+    pub const ALL: [ProviderId; 7] = [
         ProviderId::ClaudeCode,
         ProviderId::Codex,
         ProviderId::Cursor,
         ProviderId::Antigravity,
+        ProviderId::AntigravityCli,
         ProviderId::DeepSeek,
         ProviderId::Grok,
     ];
@@ -46,6 +51,7 @@ impl ProviderId {
             ProviderId::Codex => "codex",
             ProviderId::Cursor => "cursor",
             ProviderId::Antigravity => "antigravity",
+            ProviderId::AntigravityCli => "antigravity-cli",
             ProviderId::DeepSeek => "deepseek",
             ProviderId::Grok => "grok",
         }
@@ -62,6 +68,7 @@ impl ProviderId {
             ProviderId::Codex => "Codex",
             ProviderId::Cursor => "Cursor",
             ProviderId::Antigravity => "Antigravity",
+            ProviderId::AntigravityCli => "Antigravity (T3 Code)",
             ProviderId::DeepSeek => "DeepSeek",
             ProviderId::Grok => "Grok",
         }
@@ -80,10 +87,11 @@ impl ProviderId {
             "codex" => Ok(ProviderId::Codex),
             "cursor" => Ok(ProviderId::Cursor),
             "antigravity" | "gemini" => Ok(ProviderId::Antigravity),
+            "antigravity-cli" | "agy" => Ok(ProviderId::AntigravityCli),
             "deepseek" => Ok(ProviderId::DeepSeek),
             "grok" => Ok(ProviderId::Grok),
             other => Err(Error::InvalidData(format!(
-                "unknown provider `{other}` (use claude-code, codex, cursor, antigravity, deepseek or grok)"
+                "unknown provider `{other}` (use claude-code, codex, cursor, antigravity, antigravity-cli, deepseek or grok)"
             ))),
         }
     }
@@ -155,6 +163,7 @@ pub fn provider_for(id: ProviderId) -> Box<dyn Provider> {
         ProviderId::Codex => Box::new(codex::Codex),
         ProviderId::Cursor => Box::new(cursor::Cursor),
         ProviderId::Antigravity => Box::new(antigravity::Antigravity),
+        ProviderId::AntigravityCli => Box::new(antigravity_cli::AntigravityCli),
         ProviderId::DeepSeek => Box::new(deepseek::DeepSeek),
         ProviderId::Grok => Box::new(grok::Grok),
     }

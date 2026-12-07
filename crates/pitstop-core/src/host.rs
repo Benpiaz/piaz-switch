@@ -13,6 +13,8 @@ pub trait Host {
     fn write_atomic(&self, path: &Path, bytes: &[u8]) -> Result<()>;
     fn remove_file(&self, path: &Path) -> Result<()>;
     fn list_dir(&self, path: &Path) -> Result<Vec<PathBuf>>;
+    /// Whether `path` is a directory, empty or not.
+    fn is_dir(&self, path: &Path) -> bool;
     /// Foreign keychain entries (Claude Code's own item on macOS).
     fn keychain_get(&self, service: &str) -> Result<Option<String>>;
     fn keychain_set(&self, service: &str, value: &str) -> Result<()>;
@@ -224,6 +226,10 @@ impl Host for RealHost {
         }
     }
 
+    fn is_dir(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+
     #[cfg(target_os = "macos")]
     fn keychain_get(&self, service: &str) -> Result<Option<String>> {
         let out = std::process::Command::new("security")
@@ -395,6 +401,17 @@ mod tests {
             Err(Error::Keystore(_))
         ));
         assert!(deletable_keychain_item("Claude Code-credentials-a4bc5512").is_ok());
+    }
+
+    #[test]
+    fn an_empty_directory_is_one_and_a_missing_one_or_a_file_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = RealHost::with_home(dir.path().to_path_buf());
+        std::fs::create_dir(dir.path().join("empty")).unwrap();
+        std::fs::write(dir.path().join("file"), "").unwrap();
+        assert!(host.is_dir(&dir.path().join("empty")));
+        assert!(!host.is_dir(&dir.path().join("missing")));
+        assert!(!host.is_dir(&dir.path().join("file")));
     }
 
     #[test]

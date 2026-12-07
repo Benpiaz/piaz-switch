@@ -434,6 +434,7 @@ impl Ledger {
                 ProviderId::ClaudeCode
                 | ProviderId::Cursor
                 | ProviderId::Antigravity
+                | ProviderId::AntigravityCli
                 | ProviderId::DeepSeek
                 | ProviderId::Grok => Log::Claude(ClaudeLog::default()),
             },
