@@ -31,6 +31,14 @@
   is that account's own, so a session still on an account switched away from can't
   pass its figures off as another's, and an older session never takes back what a
   newer one reported. The time shown at the top stays that of the last full read.
+- **Antigravity in T3 Code** (its own `agy`, shown as **Antigravity (T3 Code)**, apart
+  from Antigravity IDE). Add a Google account with **Add Account**: the app opens
+  Google's sign-in page in your browser and you paste the code Google shows; the
+  account T3 Code is using isn't touched. A switch writes the login T3 Code's
+  Antigravity reads; new T3 Code threads use it, and a thread already running may keep
+  the old account until it is restarted. Only T3 Code's default Antigravity is
+  switched, and it shows no limits yet. On the command line:
+  `piaz-switch enroll <name> --provider antigravity-cli --sign-in`.
 
 Thanks to huynhductai200801, whose pull requests #6 and #7 these come from.
 

@@ -23,7 +23,8 @@ Made by **Ben Piaz** · [YouTube @benpiaz](https://www.youtube.com/@benpiaz) · 
 
 Piaz Switch is a free tray / menu bar app (plus a `piaz-switch` command line) for
 people who use more than one **Claude Code**, **Codex**, **Cursor** or
-**Antigravity** (Google's editor for Gemini) account:
+**Antigravity** (Google's editor for Gemini, and Antigravity as T3 Code runs it)
+account:
 
 - **Switch accounts instantly** from the tray menu; open Claude Code sessions follow.
 - **See every account's limits** — 5-hour, weekly or monthly, and per-model usage,
@@ -133,7 +134,9 @@ the [Codex CLI](https://github.com/openai/codex), [Cursor](https://cursor.com) a
 [Antigravity IDE](https://antigravity.google), signed in once. For Codex on Windows, the
 Codex app from the Microsoft Store is enough: Piaz Switch signs in with the `codex`
 the app carries inside it. A `codex` command installed by itself (the CLI), if there
-is one, still comes first. On macOS it also looks inside `Codex.app`.
+is one, still comes first. On macOS it also looks inside `Codex.app`. For Antigravity
+in T3 Code, turn Antigravity on in T3 Code once: Piaz Switch uses the `agy` T3 Code
+keeps for itself.
 
 **Updates.** The app looks for a new version every few hours. From the version after
 0.7.0 on, an installed copy downloads it in the background, checks that it was signed
@@ -160,6 +163,7 @@ installed once that way. Versions before 0.3.0 have no updater, so get 0.3.0 onc
 | Antigravity | the `antigravityUnifiedStateSync.oauthToken` / `userStatus` rows of `<app data>/Antigravity IDE/User/globalStorage/state.vscdb` (`<app data>/Antigravity/…` for the editor before 2.0) | same as Cursor |
 | DeepSeek (in OpenCode) | the `deepseek` row of the `credential` table in `~/.local/share/opencode/opencode.db` (under `$XDG_DATA_HOME` when set) | OpenCode reads it when a session starts: new sessions use the new key |
 | Grok Build | `~/.grok/auth.json` | new Grok sessions use the new account |
+| Antigravity (T3 Code) | `~/.t3/userdata/providers/antigravity/<sha256 of "antigravity">/antigravity-acp/antigravity-oauth-token`, the login of T3 Code's default Antigravity (`agy`) | new T3 Code threads use the new account; a thread already running may keep the old one until it is restarted. A running `agy` is never stopped |
 
 `<app data>` is `%APPDATA%` on Windows and `~/Library/Application Support` on macOS.
 Piaz Switch closes an editor as closing its windows (Windows) or Quit (macOS) would,
@@ -194,6 +198,12 @@ The editors have no sign-in command, so:
   Piaz Switch closes that window once the login is in and deletes its data (its
   home folder is private too, so your `~/.gemini` isn't touched). Piaz Switch never
   signs in to Google or calls Google on its own.
+
+**Antigravity (T3 Code)** signs in through T3 Code's own `agy`, run as T3 Code runs it
+with `--login` and a private, empty profile. `agy` prints Google's sign-in address
+instead of opening a browser, so the app opens it once (the dialog keeps it to copy);
+sign in, then paste the code Google shows into the dialog. A code `agy` doesn't take
+ends its sign-in: start it again. Only `agy` talks to Google.
 
 DeepSeek and Grok sign in by themselves, so Piaz Switch names the login they are left
 with: add the key in OpenCode, or run `grok login`, and the app offers to name it.
@@ -275,6 +285,7 @@ Closing the window keeps Piaz Switch in the tray; **Quit** is in the tray menu.
 piaz-switch enroll work --provider claude-code                 # park the login the tool is using now
 piaz-switch enroll personal --provider claude-code --sign-in   # sign in to another account, leaving that one alone
 piaz-switch enroll main --provider codex --sign-in
+piaz-switch enroll google2 --provider antigravity-cli --sign-in  # agy prints Google's address; paste the code here
 
 piaz-switch                    # list accounts, * marks active, usage under each
 piaz-switch list --offline     # same, without asking Anthropic / OpenAI for usage
@@ -305,6 +316,7 @@ itself last read and kept with the login, so a parked account shows its quota as
 when it was last in use (a limit past its reset time shows as reset).
 A DeepSeek key shows its prepaid balance (`GET /user/balance`, which spends
 nothing); a Grok account the weekly pool Grok Build's `/usage` shows.
+Antigravity (T3 Code) shows no limits yet: nothing is read for it.
 
 Anthropic's usage endpoint turns reads away now and then. With Piaz Switch as
 Claude Code's status line, the 5-hour and weekly limits Claude Code reports there
@@ -355,13 +367,18 @@ To refresh the shipped table: `cargo run -p pitstop-core --example update-prices
   they don't document and may change. Command-line `piaz-switch` can't add an account
   for them (use the app), and switches them only while they are closed.
 - For Antigravity, Piaz Switch works with Antigravity IDE (and the editor before
-  Antigravity 2.0). The Antigravity 2 app and its `agy` command line keep their login
-  in the OS keyring (Windows Credential Manager, the macOS Keychain) and aren't
-  switched yet; Piaz Switch never opens, closes or signs in to that app. A folder the
+  Antigravity 2.0). The Antigravity 2 app and an `agy` you run yourself keep their
+  login in the OS keyring (Windows Credential Manager, the macOS Keychain) and aren't
+  switched yet; Piaz Switch never opens, closes or signs in to that app. The `agy`
+  T3 Code runs keeps its login in a file, and is switched as Antigravity (T3 Code). A folder the
   Antigravity 2 installer put that app into, beside an older editor, runs the app
   from every program in it, so it doesn't count as Antigravity IDE. Where the app
   goes by the same program name as your editor, Piaz Switch counts it as the editor
   being open and leaves closing it to you.
+- For Antigravity (T3 Code), only T3 Code's default Antigravity is switched, and it
+  shows no limits yet. A switch writes the login file and doesn't stop `agy`, so a T3
+  Code thread already running may keep the old account until it is restarted. A switch
+  on a computer where T3 Code never set Antigravity up says so and changes nothing.
 - Piaz Switch tells accounts apart by what the login files say. Claude Code keeps its
   token apart from `oauthAccount` in `~/.claude.json`, and something can rewrite one
   without the other (the Claude desktop app's Claude Code sessions write the desktop
@@ -443,6 +460,10 @@ còn bao nhiêu hạn mức (5 giờ, tuần, tháng, theo model).
 - **DeepSeek** (key trong OpenCode) và **Grok** (Grok Build): DeepSeek hiện số dư
   còn lại, Grok hiện hạn mức tuần. Hai công cụ này tự đăng nhập: thêm key trong
   OpenCode hoặc chạy `grok login`, rồi đặt tên trong Piaz Switch.
+- **Antigravity (T3 Code)**: Antigravity mà T3 Code chạy (lệnh `agy` riêng của T3
+  Code), tách khỏi Antigravity IDE. Chuyển tài khoản thì các thread T3 Code mở mới
+  dùng tài khoản mới; thread đang chạy có thể vẫn giữ tài khoản cũ cho tới khi khởi
+  động lại. Chỉ hỗ trợ Antigravity mặc định của T3 Code và chưa hiện hạn mức.
 - **Cursor và Antigravity** nằm cạnh Claude Code và Codex, mỗi công cụ có logo riêng.
   Cursor hiện tên gói như trên trang của Cursor và phần đã dùng trong kỳ (tuần với
   các gói theo tuần như Plus, tháng với các gói cũ); Antigravity hiện hạn mức theo
@@ -502,7 +523,8 @@ Máy cần có sẵn công cụ bạn muốn dùng (Claude Code, Codex, Cursor v
 IDE) và đã đăng nhập một lần. Với Codex trên Windows, chỉ cần app Codex từ Microsoft Store
 là đủ: Piaz Switch đăng nhập bằng `codex` có sẵn trong app; trên macOS, Piaz Switch
 cũng tìm `codex` trong `Codex.app`. Nếu máy có cài riêng lệnh `codex` (Codex CLI) thì
-lệnh đó được dùng trước.
+lệnh đó được dùng trước. Với Antigravity trong T3 Code, hãy bật Antigravity trong
+T3 Code một lần: Piaz Switch dùng `agy` mà T3 Code giữ sẵn.
 
 **Cập nhật**: từ bản 0.3.0, app tự kiểm tra bản mới vài giờ một lần và báo khi có
 (thông báo, và một mục ở đầu menu khay). Bấm **Cài và khởi động lại** (Install and
@@ -521,6 +543,10 @@ các công cụ (Claude Code, Codex…): đăng xuất sẽ huỷ luôn login m�
 - **Antigravity**: app mở một cửa sổ Antigravity IDE riêng để bạn đăng nhập Google
   ngay trong Antigravity IDE; xong thì cửa sổ đó tự đóng. Piaz Switch không tự gọi
   Google.
+- **Antigravity (T3 Code)**: app mở trang đăng nhập Google trong trình duyệt (và giữ
+  link để sao chép); đăng nhập xong, dán mã Google hiện ra vào hộp thoại. Nếu mã không
+  được nhận, lượt đăng nhập dừng lại: bấm **Đăng nhập** để làm lại. Tài khoản Antigravity
+  mà T3 Code đang dùng không bị ảnh hưởng.
 - Khi chuyển tài khoản Cursor/Antigravity đang mở, app hỏi trước, đóng app đó, chuyển
   rồi mở lại. Hãy lưu file trước khi chuyển.
 
