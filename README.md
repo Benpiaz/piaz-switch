@@ -365,13 +365,15 @@ To refresh the shipped table: `cargo run -p pitstop-core --example update-prices
   Automatic switching and warm-up cover Claude Code only.
 - Cursor and Antigravity support is new and built on what their apps store, which
   they don't document and may change. Command-line `piaz-switch` can't add an account
-  for them (use the app), and switches them only while they are closed.
+  for Cursor or Antigravity IDE (use the app), and switches them only while they are
+  closed.
 - For Antigravity, Piaz Switch works with Antigravity IDE (and the editor before
   Antigravity 2.0). The Antigravity 2 app and an `agy` you run yourself keep their
   login in the OS keyring (Windows Credential Manager, the macOS Keychain) and aren't
   switched yet; Piaz Switch never opens, closes or signs in to that app. The `agy`
-  T3 Code runs keeps its login in a file, and is switched as Antigravity (T3 Code). A folder the
-  Antigravity 2 installer put that app into, beside an older editor, runs the app
+  T3 Code runs keeps its login in a file, and is switched as Antigravity (T3 Code).
+  A folder the Antigravity 2 installer put that app into, beside an older editor,
+  runs the app
   from every program in it, so it doesn't count as Antigravity IDE. Where the app
   goes by the same program name as your editor, Piaz Switch counts it as the editor
   being open and leaves closing it to you.
@@ -461,7 +463,7 @@ còn bao nhiêu hạn mức (5 giờ, tuần, tháng, theo model).
   còn lại, Grok hiện hạn mức tuần. Hai công cụ này tự đăng nhập: thêm key trong
   OpenCode hoặc chạy `grok login`, rồi đặt tên trong Piaz Switch.
 - **Antigravity (T3 Code)**: Antigravity mà T3 Code chạy (lệnh `agy` riêng của T3
-  Code), tách khỏi Antigravity IDE. Chuyển tài khoản thì các thread T3 Code mở mới
+  Code), tách khỏi Antigravity IDE. Chuyển tài khoản thì các thread T3 Code mở từ giờ
   dùng tài khoản mới; thread đang chạy có thể vẫn giữ tài khoản cũ cho tới khi khởi
   động lại. Chỉ hỗ trợ Antigravity mặc định của T3 Code và chưa hiện hạn mức.
 - **Cursor và Antigravity** nằm cạnh Claude Code và Codex, mỗi công cụ có logo riêng.

@@ -180,14 +180,33 @@ fn command_in(provider: ProviderId, search: &[PathBuf], home: &Path) -> Option<P
     find_in(program_name(provider), search).or_else(|| carried(provider, home))
 }
 
+/// The folder T3 Code keeps this computer's tools in, named as Node names a
+/// platform and a processor: `win32-x64`, `darwin-arm64`, `linux-x64`.
+fn t3_platform() -> String {
+    let os = match std::env::consts::OS {
+        "windows" => "win32",
+        "macos" => "darwin",
+        other => other,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    format!("{os}-{arch}")
+}
+
 /// The agy T3 Code keeps for itself: `~/.t3/tools/antigravity-acp/
 /// <platform>/active.json` names the release in use, `{"releaseId":"<id>"}`,
 /// and the program is `<platform>/versions/<id>/agy` (seen in T3 Code Beta,
-/// `win32-x64`, agy 1.5.25). Any platform folder with an `active.json`.
+/// `win32-x64`, agy 1.5.25). Any platform folder with an `active.json`, this
+/// computer's first.
 fn t3_agy(home: &Path) -> Option<PathBuf> {
     let file = if cfg!(windows) { "agy.exe" } else { "agy" };
     let mut platforms = subdirs(&home.join(".t3").join("tools").join("antigravity-acp"));
     platforms.sort();
+    let ours = t3_platform();
+    platforms.sort_by_key(|p| p.file_name().is_none_or(|name| name != ours.as_str()));
     platforms.into_iter().find_map(|platform| {
         let active = std::fs::read(platform.join("active.json")).ok()?;
         let active: serde_json::Value = serde_json::from_slice(&active).ok()?;
@@ -1494,6 +1513,23 @@ mod tests {
         let t3 = t3_agy_at(home.path(), "win32-x64", "e1fed5a7");
         assert_eq!(command_in(p, &search, home.path()), Some(t3.clone()));
         assert_eq!(command_in(p, &[], home.path()), Some(t3));
+    }
+
+    #[test]
+    fn of_two_platform_folders_this_computers_agy_is_the_one_taken() {
+        let home = tempfile::tempdir().unwrap();
+        // Named to sort ahead of every real platform.
+        let other = t3_agy_at(home.path(), "aaa-other", "one");
+        assert_eq!(
+            command_in(ProviderId::AntigravityCli, &[], home.path()),
+            Some(other),
+            "the only one there is taken, whatever its platform"
+        );
+        let ours = t3_agy_at(home.path(), &t3_platform(), "two");
+        assert_eq!(
+            command_in(ProviderId::AntigravityCli, &[], home.path()),
+            Some(ours)
+        );
     }
 
     #[test]

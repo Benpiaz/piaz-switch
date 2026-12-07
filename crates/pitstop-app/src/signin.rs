@@ -77,7 +77,7 @@ fn stopped(provider: ProviderId, code_sent: bool, output: &str) -> UiError {
     if provider == ProviderId::AntigravityCli && code_sent {
         return UiError::new(
             "signInCodeRefused",
-            "Antigravity didn't accept that code, so the sign-in stopped. Start it again and paste the code Google shows.",
+            "Antigravity didn't accept that code, or couldn't finish the sign-in, so it stopped. Start it again and paste the code Google shows.",
         );
     }
     let last = output

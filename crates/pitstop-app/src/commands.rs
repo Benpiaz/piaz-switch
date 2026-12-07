@@ -669,6 +669,21 @@ mod tests {
         assert_eq!(error.name.as_deref(), Some("Antigravity (T3 Code)"));
     }
 
+    /// The refusal as the core itself gives it, so a change to its kind there
+    /// shows here.
+    #[test]
+    fn the_cores_own_refusal_of_a_missing_profile_says_so() {
+        use pitstop_core::provider::provider_for;
+
+        let host = FakeHost::new();
+        let login = br#"{"token":{"refresh_token":"MADE-UP-REFRESH"},"id_token_email":"a.person@example.com"}"#;
+        let refusal = provider_for(ProviderId::AntigravityCli)
+            .write_active(&host, login)
+            .unwrap_err();
+        let error = switch_error(ProviderId::AntigravityCli, &refusal, &host);
+        assert_eq!(error.code, "t3AntigravityMissing");
+    }
+
     #[test]
     fn other_failures_keep_their_own_words() {
         let host = FakeHost::new();
