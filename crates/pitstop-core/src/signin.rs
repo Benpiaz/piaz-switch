@@ -11,6 +11,18 @@
 //!   opens the browser, prints the https address on stderr and reads nothing.
 //!   It revokes whatever login its home holds before it signs in, which is
 //!   why that home is always a fresh, empty directory and never the real one.
+//! - `agy acp --gemini-dir <dir> --app-data-dir antigravity-acp --login`
+//!   (agy 1.5.25, the one T3 Code keeps) with `GEMINI_HOME=<dir>`,
+//!   `AGY_ACP_FORCE_FILE_STORAGE=1`, `SSH_CONNECTION=127.0.0.1 0 127.0.0.1 0`
+//!   and `AGY_CLI_DISABLE_AUTO_UPDATE=true`, as T3 Code runs it, opens no
+//!   browser. It prints `Open this link in a browser to log in with Google:`,
+//!   the `https://accounts.google.com/o/oauth2/auth?…` address and `Then
+//!   paste the authorization code, or the full URL of the page you land on,
+//!   and press Enter:` on stdout, and reads that from stdin. A refused code
+//!   gets `couldn't log in: token exchange failed: …` on stdout and it
+//!   exits with 1. Its app data, and the login once signed in, go under `<dir>`
+//!   (`<dir>/antigravity-acp/antigravity-oauth-token`), whatever directory
+//!   it runs in.
 //!
 //! The editors have no command to sign in with:
 //! - Cursor signs in on its site, as its own command line does (see
@@ -161,7 +173,34 @@ pub fn find_program(provider: ProviderId, home: &Path) -> Option<PathBuf> {
 /// a desktop app or an editor extension carries. The Add dialog and the
 /// sign-in both look this way, so a tool shown as there can sign in.
 fn command_in(provider: ProviderId, search: &[PathBuf], home: &Path) -> Option<PathBuf> {
+    // T3 Code's own agy first: that is the one whose login is switched.
+    if provider == ProviderId::AntigravityCli {
+        return t3_agy(home).or_else(|| find_in(program_name(provider), search));
+    }
     find_in(program_name(provider), search).or_else(|| carried(provider, home))
+}
+
+/// The agy T3 Code keeps for itself: `~/.t3/tools/antigravity-acp/
+/// <platform>/active.json` names the release in use, `{"releaseId":"<id>"}`,
+/// and the program is `<platform>/versions/<id>/agy` (seen in T3 Code Beta,
+/// `win32-x64`, agy 1.5.25). Any platform folder with an `active.json`.
+fn t3_agy(home: &Path) -> Option<PathBuf> {
+    let file = if cfg!(windows) { "agy.exe" } else { "agy" };
+    let mut platforms = subdirs(&home.join(".t3").join("tools").join("antigravity-acp"));
+    platforms.sort();
+    platforms.into_iter().find_map(|platform| {
+        let active = std::fs::read(platform.join("active.json")).ok()?;
+        let active: serde_json::Value = serde_json::from_slice(&active).ok()?;
+        let id = active.get("releaseId")?.as_str()?;
+        // A plain folder name, never a way out of T3 Code's folder.
+        let plain = !id.is_empty()
+            && id != "."
+            && id != ".."
+            && !id.contains(['/', '\\', ':'])
+            && Path::new(id).components().count() == 1;
+        let program = platform.join("versions").join(id).join(file);
+        (plain && program.is_file()).then_some(program)
+    })
 }
 
 /// The Codex app's package family in the Microsoft Store.
@@ -377,6 +416,13 @@ fn claude_carried(app_folders: &[PathBuf], home: &Path) -> Vec<PathBuf> {
     programs
 }
 
+/// The `SSH_CONNECTION` T3 Code gives agy, unless one is set already: with
+/// it, agy prints the sign-in address instead of opening a browser on its
+/// own.
+fn agy_ssh_connection(inherited: Option<&std::ffi::OsStr>) -> Option<&'static str> {
+    inherited.is_none().then_some("127.0.0.1 0 127.0.0.1 0")
+}
+
 /// The sign-in command for `provider`, with `dir` as the tool's home and
 /// `search` as its `PATH` (an npm shim needs `node` on it).
 pub fn command(provider: ProviderId, program: &Path, dir: &Path, search: &[PathBuf]) -> Command {
@@ -397,13 +443,23 @@ pub fn command(provider: ProviderId, program: &Path, dir: &Path, search: &[PathB
                 .env("CODEX_HOME", dir)
                 .current_dir(dir);
         }
+        // As T3 Code runs it, `dir` its profile: the login is kept in a file
+        // under it, not in the OS keyring.
+        ProviderId::AntigravityCli => {
+            cmd.arg("acp")
+                .arg("--gemini-dir")
+                .arg(dir)
+                .args(["--app-data-dir", "antigravity-acp", "--login"])
+                .env("GEMINI_HOME", dir)
+                .env("AGY_ACP_FORCE_FILE_STORAGE", "1")
+                .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+            if let Some(ssh) = agy_ssh_connection(std::env::var_os("SSH_CONNECTION").as_deref()) {
+                cmd.env("SSH_CONNECTION", ssh);
+            }
+        }
         // Editors don't sign in through a command, and the tools that sign
         // in by themselves aren't run: see `Session::start`.
-        ProviderId::Cursor
-        | ProviderId::Antigravity
-        | ProviderId::AntigravityCli
-        | ProviderId::DeepSeek
-        | ProviderId::Grok => {}
+        ProviderId::Cursor | ProviderId::Antigravity | ProviderId::DeepSeek | ProviderId::Grok => {}
     }
     if let Ok(path) = std::env::join_paths(search) {
         cmd.env("PATH", path);
@@ -422,6 +478,9 @@ pub struct Progress {
     pub refused_code: bool,
 }
 
+/// Where agy's sign-in address starts.
+const GOOGLE_SIGN_IN: &str = "https://accounts.google.com/";
+
 /// Read what the tool printed: `said` is all of it, `since_code` what it
 /// printed after the last code was sent.
 pub fn progress(provider: ProviderId, said: &str, since_code: &str) -> Progress {
@@ -433,10 +492,21 @@ pub fn progress(provider: ProviderId, said: &str, since_code: &str) -> Progress 
             wants_code: said.contains("Paste code"),
             refused_code: plain(since_code).contains("Invalid code"),
         },
+        // It reads the code from stdin once it has said where to sign in.
+        // A refused code ends it, so it is never asked for again.
+        ProviderId::AntigravityCli => {
+            let url = said
+                .find(GOOGLE_SIGN_IN)
+                .and_then(|start| first_https(&said[start..]));
+            Progress {
+                wants_code: url.is_some(),
+                url,
+                refused_code: false,
+            }
+        }
         ProviderId::Codex
         | ProviderId::Cursor
         | ProviderId::Antigravity
-        | ProviderId::AntigravityCli
         | ProviderId::DeepSeek
         | ProviderId::Grok => Progress {
             url,
@@ -649,15 +719,13 @@ impl Session {
         match provider {
             ProviderId::Cursor => Self::in_browser(provider),
             ProviderId::Antigravity => Self::in_editor(provider, home),
-            ProviderId::ClaudeCode | ProviderId::Codex => Self::by_command(provider, home),
+            ProviderId::ClaudeCode | ProviderId::Codex | ProviderId::AntigravityCli => {
+                Self::by_command(provider, home)
+            }
             // They sign in by themselves; the login they are left with is
             // then named (see `ProviderId::signs_in_itself`).
             ProviderId::DeepSeek | ProviderId::Grok => Err(Error::SignIn(format!(
                 "{} signs in by itself: sign in there, then name that login here",
-                provider.display_name()
-            ))),
-            ProviderId::AntigravityCli => Err(Error::SignIn(format!(
-                "{} can't sign in from Piaz Switch yet",
                 provider.display_name()
             ))),
         }
@@ -1279,6 +1347,193 @@ mod tests {
         assert_eq!(
             take_login(&host, ProviderId::Codex, dir).unwrap(),
             br#"{"tokens":{"access_token":"SECRET"}}"#
+        );
+    }
+
+    // ---- Antigravity in T3 Code
+
+    /// What agy 1.5.25 printed for `acp --login`, its address cut short and
+    /// its values made up.
+    const AGY_ADDRESS: &str = "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=1-x.apps.googleusercontent.com&code_challenge=c&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&state=s";
+
+    fn agy_said(address: &str) -> String {
+        format!(
+            "Open this link in a browser to log in with Google:\n\n  {address}\n\nThen paste the authorization code, or the full URL of the page you land on, and press Enter:\n"
+        )
+    }
+
+    #[test]
+    fn agy_offers_googles_address_and_reads_the_code_once_it_said_it() {
+        let p = ProviderId::AntigravityCli;
+        assert_eq!(progress(p, "", ""), Progress::default());
+        assert_eq!(
+            progress(p, &agy_said(AGY_ADDRESS), ""),
+            Progress {
+                url: Some(AGY_ADDRESS.into()),
+                wants_code: true,
+                refused_code: false,
+            }
+        );
+        // only Google's address is the sign-in page
+        let other = "see https://antigravity.google/docs first\n";
+        assert_eq!(progress(p, other, ""), Progress::default());
+        assert_eq!(
+            progress(p, &format!("{other}{}", agy_said(AGY_ADDRESS)), "")
+                .url
+                .as_deref(),
+            Some(AGY_ADDRESS)
+        );
+        // a refused code ends agy (exit 1): it is not asked for again
+        let refused =
+            "\ncouldn't log in: token exchange failed: oauth2: \"invalid_grant\" \"Malformed auth code.\"\n";
+        assert!(!progress(p, &agy_said(AGY_ADDRESS), refused).refused_code);
+    }
+
+    #[test]
+    fn agy_signs_in_as_t3_code_runs_it_with_the_private_directory_as_its_profile() {
+        let dir = Path::new("/tmp/pitstop-signin-agy");
+        let cmd = command(
+            ProviderId::AntigravityCli,
+            Path::new("/t3/agy"),
+            dir,
+            &[PathBuf::from("/bin")],
+        );
+        assert_eq!(cmd.get_program(), "/t3/agy");
+        assert_eq!(
+            args(&cmd),
+            [
+                "acp",
+                "--gemini-dir",
+                &dir.to_string_lossy(),
+                "--app-data-dir",
+                "antigravity-acp",
+                "--login",
+            ]
+        );
+        assert_eq!(env(&cmd, "GEMINI_HOME"), Some(Some(dir.into())));
+        assert_eq!(
+            env(&cmd, "AGY_ACP_FORCE_FILE_STORAGE"),
+            Some(Some("1".into()))
+        );
+        assert_eq!(
+            env(&cmd, "AGY_CLI_DISABLE_AUTO_UPDATE"),
+            Some(Some("true".into()))
+        );
+        let ssh = env(&cmd, "SSH_CONNECTION");
+        match std::env::var_os("SSH_CONNECTION") {
+            None => assert_eq!(ssh, Some(Some("127.0.0.1 0 127.0.0.1 0".into()))),
+            Some(_) => assert_eq!(ssh, None, "an SSH_CONNECTION already set is kept"),
+        }
+        assert_eq!(program_name(ProviderId::AntigravityCli), "agy");
+    }
+
+    #[test]
+    fn an_ssh_connection_already_set_is_kept() {
+        assert_eq!(agy_ssh_connection(None), Some("127.0.0.1 0 127.0.0.1 0"));
+        assert_eq!(
+            agy_ssh_connection(Some("10.0.0.1 22 10.0.0.2 22".as_ref())),
+            None
+        );
+    }
+
+    fn agy_file() -> &'static str {
+        if cfg!(windows) {
+            "agy.exe"
+        } else {
+            "agy"
+        }
+    }
+
+    /// T3 Code's own agy under `home`, release `id`, for `platform`.
+    fn t3_agy_at(home: &Path, platform: &str, id: &str) -> PathBuf {
+        let root = home.join(".t3/tools/antigravity-acp").join(platform);
+        let version = root.join("versions").join(id);
+        std::fs::create_dir_all(&version).unwrap();
+        std::fs::write(
+            root.join("active.json"),
+            format!(r#"{{"releaseId":"{id}"}}"#),
+        )
+        .unwrap();
+        let program = version.join(agy_file());
+        std::fs::write(&program, "").unwrap();
+        program
+    }
+
+    #[test]
+    fn t3_codes_own_agy_comes_before_one_on_the_search_path() {
+        let (home, bin) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(bin.path().join(agy_file()), "").unwrap();
+        let search = [bin.path().to_path_buf()];
+        let p = ProviderId::AntigravityCli;
+
+        // none of T3 Code's: the one on the search path
+        assert_eq!(
+            command_in(p, &search, home.path()),
+            Some(bin.path().join(agy_file()))
+        );
+        assert_eq!(command_in(p, &[], home.path()), None);
+
+        // a platform folder without active.json is no install
+        std::fs::create_dir_all(
+            home.path()
+                .join(".t3/tools/antigravity-acp/linux-arm64/versions/x"),
+        )
+        .unwrap();
+        std::fs::write(
+            home.path()
+                .join(".t3/tools/antigravity-acp/linux-arm64/versions/x")
+                .join(agy_file()),
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            command_in(p, &search, home.path()),
+            Some(bin.path().join(agy_file()))
+        );
+
+        let t3 = t3_agy_at(home.path(), "win32-x64", "e1fed5a7");
+        assert_eq!(command_in(p, &search, home.path()), Some(t3.clone()));
+        assert_eq!(command_in(p, &[], home.path()), Some(t3));
+    }
+
+    #[test]
+    fn a_release_id_that_leaves_t3_codes_folder_is_not_followed() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join(".t3/tools/antigravity-acp/win32-x64");
+        std::fs::create_dir_all(&root).unwrap();
+        // an agy where `..` would lead
+        std::fs::write(root.join(agy_file()), "").unwrap();
+        for id in ["..", "", "../..", "a/b", "a\\b"] {
+            std::fs::write(
+                root.join("active.json"),
+                serde_json::json!({ "releaseId": id }).to_string(),
+            )
+            .unwrap();
+            assert_eq!(
+                command_in(ProviderId::AntigravityCli, &[], home.path()),
+                None,
+                "{id}"
+            );
+        }
+        std::fs::write(root.join("active.json"), "not json").unwrap();
+        assert_eq!(
+            command_in(ProviderId::AntigravityCli, &[], home.path()),
+            None
+        );
+    }
+
+    #[test]
+    fn take_login_hands_over_the_login_agy_left_in_its_profile() {
+        let host = FakeHost::new();
+        let dir = Path::new("/tmp/pitstop-signin-agy");
+        let login = r#"{"token":{"access_token":"fake","refresh_token":"fake-refresh"},"id_token_email":"a@x.com"}"#;
+        host.put_file(
+            dir.join("antigravity-acp").join("antigravity-oauth-token"),
+            login,
+        );
+        assert_eq!(
+            take_login(&host, ProviderId::AntigravityCli, dir).unwrap(),
+            login.as_bytes()
         );
     }
 }
