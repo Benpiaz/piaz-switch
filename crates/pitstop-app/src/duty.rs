@@ -1422,6 +1422,7 @@ mod tests {
                     message: "x".into(),
                     rate_limited: false,
                     offline: false,
+                    why: None,
                 }),
                 fresh.clone(),
                 false,

@@ -935,6 +935,14 @@ function warmOf(tool, account) {
   return row && row.on ? row : null;
 }
 
+/** The failed reads the window words itself, by the reason the read gave. */
+const USAGE_WHY = {
+  agyNotFound: "usageAgyNotFound",
+  agyTooOld: "usageAgyTooOld",
+  agyTooSlow: "usageAgyTooSlow",
+  agyUnknownLogin: "usageAgyUnknownLogin",
+};
+
 const WARM_TONES = {
   running: "ok",
   waiting: "warn",
@@ -962,10 +970,13 @@ function notesOf(tool, account) {
       ? t("usageRateLimited")
       : usage.offline
         ? t("usageOffline")
-        : t("usageFailed", { message: usage.message });
+        : usage.why
+          ? t(USAGE_WHY[usage.why] || "usageFailed", { message: usage.message })
+          : t("usageFailed", { message: usage.message });
     chips.push(h("span", { class: "chip warn", title: usage.message }, icon("warning"), h("span", { text })));
   }
-  if (usage && usage.status === "ok" && !shownWindows(usage).length && !usage.windows.some((w) => w.label === BALANCE)) chips.push(h("span", { class: "chip" }, h("span", { text: t("noLimits") })));
+  // Antigravity in T3 Code always reads some limit: an empty reading is no news, never "no limits".
+  if (usage && usage.status === "ok" && tool.id !== T3_AGY && !shownWindows(usage).length && !usage.windows.some((w) => w.label === BALANCE)) chips.push(h("span", { class: "chip" }, h("span", { text: t("noLimits") })));
   if (warm) {
     const tone = (warm.standing && WARM_TONES[warm.standing.state]) || "";
     chips.push(
@@ -1211,7 +1222,7 @@ function closeMenu() {
 
 // ---------- changes ----------
 
-/** Editors (Cursor, Antigravity) read a login only when they start. */
+/** Editors (Cursor, Antigravity IDE) read a login only when they start. */
 const EDITORS = ["cursor", "antigravity"];
 const isEditor = (id) => EDITORS.includes(id);
 
@@ -1231,7 +1242,7 @@ function addable(tools) {
 }
 
 /** Why a switch failed. An editor that isn't there is named by its tool's
- *  name; for Antigravity the words say which editor Piaz Switch looks for. */
+ *  name; for Antigravity IDE the words say which editor Piaz Switch looks for. */
 function switchErrorText(error) {
   const missing = error && error.code === "editorMissing" && snap && snap.tools.find((x) => x.name === error.name);
   return errorText(missing && missing.id === "antigravity" ? { ...error, code: "editorMissingAntigravity" } : error);
@@ -1581,7 +1592,7 @@ const DIALOGS = {
         h(
           "div",
           { class: "form" },
-          // Antigravity signs in in its own window: there is no page to open.
+          // Antigravity IDE signs in in its own window: there is no page to open.
           d.provider === "antigravity"
             ? null
             : field(
@@ -1660,7 +1671,7 @@ const DIALOGS = {
               !self && nameBroken ? nameHint(d) : null,
             ],
         missing.map((x) =>
-          // Antigravity counts only as its editor: say so, since the Antigravity 2 app may be there.
+          // Antigravity IDE counts only as the editor: say so, since the Antigravity 2 app may be there.
           h("p", {
             class: "footnote",
             text:

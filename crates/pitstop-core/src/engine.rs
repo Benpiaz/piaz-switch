@@ -564,7 +564,9 @@ impl<H: Host> Engine<H> {
     /// Best-effort usage for every account of both tools. The account that
     /// owns a tool's live login is read with the live token, since its parked
     /// copy may be stale; every other account with its vault copy. Requests
-    /// run in parallel. A parked Claude Code token is first asked whose it
+    /// run in parallel, but no more than [`crate::agy_usage::AT_ONCE`] agy
+    /// at once (the real [`usage::Http`] waits its turn for each). A parked
+    /// Claude Code token is first asked whose it
     /// is, once each time it changes: one found to be another account's is
     /// [`UsageReport::Unauthorized`], so it asks for a new sign-in and never
     /// shows someone else's numbers. Reading changes no login or account
@@ -827,6 +829,9 @@ enum Request {
     DeepSeek(String),
     /// Grok Build's weekly pool for an access token.
     Grok(String),
+    /// The limits of Antigravity in T3 Code, read by agy with this login (the
+    /// token file's bytes).
+    Agy(Vec<u8>),
     /// Known without asking anyone.
     Known(UsageReport),
 }
@@ -876,12 +881,23 @@ impl Request {
                     .map(UsageReport::Ok)
                     .unwrap_or_else(|| {
                         UsageReport::Failed(
-                            "Antigravity hasn't read this account's quota yet".into(),
+                            "Antigravity IDE hasn't read this account's quota yet".into(),
                         )
                     }),
             )),
-            // No quota is read for it: known as none, without asking anyone.
-            ProviderId::AntigravityCli => Ok(Request::Known(UsageReport::Ok(Default::default()))),
+            // Only a login agy could use is handed to it. agy's own shape
+            // with nothing it could renew is signed out; a shape not known
+            // here is never run.
+            ProviderId::AntigravityCli => {
+                use crate::provider::antigravity_cli::{agy_shaped, usable};
+                if usable(blob) {
+                    Ok(Request::Agy(blob.to_vec()))
+                } else if agy_shaped(blob) {
+                    Err(UsageReport::Unauthorized)
+                } else {
+                    Err(UsageReport::Failed(crate::agy_usage::UNKNOWN_LOGIN.into()))
+                }
+            }
         }
     }
 
@@ -895,6 +911,7 @@ impl Request {
             Request::Cursor(token) => usage::cursor_report(api.cursor(&token)),
             Request::DeepSeek(key) => usage::deepseek_report(api.deepseek(&key)),
             Request::Grok(token) => usage::grok_report(api.grok(&token)),
+            Request::Agy(login) => usage::agy_report(api.agy(&login)),
             Request::Known(report) => report,
         }
     }
@@ -1665,6 +1682,8 @@ mod tests {
         seen: std::sync::Mutex<Vec<String>>,
         /// The tokens asked whose they are.
         profiled: std::sync::Mutex<Vec<String>>,
+        /// The logins handed to agy to read with.
+        agy: std::sync::Mutex<Vec<Vec<u8>>>,
         /// Whose each token is, by email; one not here gets no answer.
         owners: Vec<(&'static str, &'static str)>,
     }
@@ -1674,6 +1693,7 @@ mod tests {
             Self {
                 seen: std::sync::Mutex::new(Vec::new()),
                 profiled: std::sync::Mutex::new(Vec::new()),
+                agy: std::sync::Mutex::new(Vec::new()),
                 owners: vec![
                     (TOKEN_A, "a@x.com"),
                     (TOKEN_B, "b@x.com"),
@@ -1691,6 +1711,29 @@ mod tests {
     }
 
     impl UsageApi for FakeApi {
+        /// What agy answers, by the made-up refresh token in the login.
+        fn agy(&self, login: &[u8]) -> std::result::Result<serde_json::Value, usage::FetchError> {
+            self.agy.lock().unwrap().push(login.to_vec());
+            let text = String::from_utf8_lossy(login);
+            if text.contains("fake-refresh-dead") {
+                return Err(usage::FetchError::Unauthorized);
+            }
+            if text.contains("fake-refresh-old") {
+                return Err(usage::FetchError::Other("agy too old".into()));
+            }
+            if text.contains("fake-refresh-empty") {
+                return Ok(
+                    serde_json::json!({"status": "SUCCESS", "command": {"data": {"groups": []}}}),
+                );
+            }
+            Ok(
+                serde_json::json!({"status": "SUCCESS", "command": {"data": {"groups": [
+                {"name": "Gemini Models", "buckets": [
+                    {"window": "weekly", "remaining_fraction": 0.75, "reset_time": "2099-01-01T00:00:00Z"},
+                    {"window": "5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}]}]}}}),
+            )
+        }
+
         fn deepseek(&self, key: &str) -> std::result::Result<serde_json::Value, usage::FetchError> {
             match key {
                 "sk-has-money" => Ok(serde_json::json!({"is_available": true, "balance_infos": [
@@ -2566,16 +2609,119 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_in_t3_code_has_no_quota_and_asks_nobody() {
+    fn antigravity_in_t3_code_is_read_through_agy_with_the_login_in_use() {
         let engine = agy_signed_in_as_a();
         let api = FakeApi::new();
         let all = engine.usage(&api).unwrap();
-        assert_eq!(report_for(&all, "a"), &UsageReport::Ok(Default::default()));
+        let UsageReport::Ok(usage) = report_for(&all, "a") else {
+            panic!("a read through agy");
+        };
+        let labels: Vec<_> = usage.windows.iter().map(|w| w.label.as_str()).collect();
+        assert_eq!(labels, ["week Gemini", "5h Gemini"]);
+        assert_eq!(usage.windows[0].percent, 25.0);
+        // agy was handed the login in use, verbatim; nobody else was asked
+        assert_eq!(*api.agy.lock().unwrap(), [agy_live(&engine)]);
         assert!(api.seen.lock().unwrap().is_empty());
         assert!(api.profiled.lock().unwrap().is_empty());
         let state = engine.state().unwrap();
         assert_eq!(state.accounts[0].plan, None);
         assert_eq!(state.accounts[0].label.as_deref(), Some("a@x.com"));
+    }
+
+    #[test]
+    fn a_parked_agy_account_is_read_with_its_parked_login_and_the_one_in_use_with_the_live_one() {
+        use crate::provider::antigravity_cli::{tests::login, token_path};
+        let engine = agy_a_and_b();
+        let host = engine.host();
+        // agy renewed b's tokens in use since b was enrolled
+        let renewed = login("b@x.com", "fake-refresh-b2");
+        host.put_file(token_path(host), renewed.clone());
+        let parked_a = vault::load(host, &vault_id(ProviderId::AntigravityCli, "a")).unwrap();
+
+        let api = FakeApi::new();
+        let all = engine.usage(&api).unwrap();
+        assert!(matches!(report_for(&all, "a"), UsageReport::Ok(_)));
+        assert!(matches!(report_for(&all, "b"), UsageReport::Ok(_)));
+        let mut asked = api.agy.lock().unwrap().clone();
+        asked.sort();
+        let mut expected = vec![parked_a.clone(), renewed.into_bytes()];
+        expected.sort();
+        assert_eq!(asked, expected);
+        // a read writes no login
+        assert_eq!(
+            vault::load(host, &vault_id(ProviderId::AntigravityCli, "a")).unwrap(),
+            parked_a
+        );
+    }
+
+    #[test]
+    fn a_parked_agy_login_agy_could_not_use_is_not_handed_to_it() {
+        use crate::provider::antigravity_cli::tests::login;
+        let engine = agy_a_and_b();
+        let host = engine.host();
+        let blank_refresh = login("a@x.com", "");
+        for (unusable, expected) in [
+            // not agy's shape: a login nobody here knows how to read
+            (
+                r#"{"credentials":"fake-new-shape"}"#,
+                UsageReport::Failed(crate::agy_usage::UNKNOWN_LOGIN.into()),
+            ),
+            (
+                "not json",
+                UsageReport::Failed(crate::agy_usage::UNKNOWN_LOGIN.into()),
+            ),
+            // agy's own shape with nothing agy could renew: signed out
+            (
+                r#"{"token":{"access_token":"fake"},"id_token_email":"a@x.com"}"#,
+                UsageReport::Unauthorized,
+            ),
+            (blank_refresh.as_str(), UsageReport::Unauthorized),
+            (
+                r#"{"token":{"refresh_token":null}}"#,
+                UsageReport::Unauthorized,
+            ),
+        ] {
+            vault::store(
+                host,
+                &vault_id(ProviderId::AntigravityCli, "a"),
+                unusable.as_bytes(),
+            )
+            .unwrap();
+            let api = FakeApi::new();
+            let all = engine.usage(&api).unwrap();
+            assert_eq!(report_for(&all, "a"), &expected, "{unusable}");
+            // only b's login, the one in use, went to agy
+            assert_eq!(*api.agy.lock().unwrap(), [agy_live(&engine)], "{unusable}");
+        }
+    }
+
+    #[test]
+    fn what_agy_answers_becomes_the_accounts_reading() {
+        use crate::provider::antigravity_cli::tests::login;
+        let engine = agy_a_and_b();
+        let host = engine.host();
+        let read_a_as = |refresh: &str| {
+            vault::store(
+                host,
+                &vault_id(ProviderId::AntigravityCli, "a"),
+                login("a@x.com", refresh).as_bytes(),
+            )
+            .unwrap();
+            let all = engine.usage(&FakeApi::new()).unwrap();
+            report_for(&all, "a").clone()
+        };
+        // agy says please sign in
+        assert_eq!(read_a_as("fake-refresh-dead"), UsageReport::Unauthorized);
+        // agy too old for `usage`, or failing some other way
+        assert_eq!(
+            read_a_as("fake-refresh-old"),
+            UsageReport::Failed("agy too old".into())
+        );
+        // an answer with nothing in it to show
+        assert_eq!(
+            read_a_as("fake-refresh-empty"),
+            UsageReport::Failed(usage::AGY_NO_USAGE.into())
+        );
     }
 
     /// [`agy_signed_in_as_a`], then T3 Code's Antigravity signed in to b@x.com

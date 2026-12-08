@@ -114,8 +114,8 @@ pub fn switch(
     let mut restarted = false;
     if let Some(editor) = editor::app(pid) {
         // No editor installed, nothing reads the login: say so before asking
-        // to close anything (the Antigravity 2 app is not Antigravity's
-        // editor, and keeps its login elsewhere).
+        // to close anything (the Antigravity 2 app is not Antigravity IDE,
+        // and keeps its login elsewhere).
         let Some(build) = editor.find(&app::real_home()) else {
             return Err(UiError {
                 code: "editorMissing",
@@ -666,7 +666,7 @@ mod tests {
         let host = FakeHost::new();
         let error = switch_error(ProviderId::AntigravityCli, &refused(), &host);
         assert_eq!(error.code, "t3AntigravityMissing");
-        assert_eq!(error.name.as_deref(), Some("Antigravity (T3 Code)"));
+        assert_eq!(error.name.as_deref(), Some("Antigravity"));
     }
 
     /// The refusal as the core itself gives it, so a change to its kind there

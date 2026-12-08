@@ -9,7 +9,7 @@ use pitstop_core::live::Live;
 use pitstop_core::usage::Http;
 use pitstop_core::{signin, Engine, Host, ProviderId, RealHost, State};
 
-/// Park and switch Claude Code, Codex, Cursor and Antigravity accounts without signing out.
+/// Park and switch Claude Code, Codex, Cursor, Antigravity IDE and Antigravity accounts without signing out.
 #[derive(Parser)]
 #[command(name = "piaz-switch", version, about)]
 struct Cli {
@@ -28,8 +28,8 @@ enum Command {
     Enroll {
         /// Account name (letters, digits, - and _)
         name: String,
-        /// claude-code, codex, cursor, antigravity, antigravity-cli (Antigravity
-        /// as T3 Code runs it; also `agy`), deepseek or grok
+        /// claude-code, codex, cursor, antigravity (Antigravity IDE),
+        /// antigravity-cli (Antigravity in T3 Code; also `agy`), deepseek or grok
         #[arg(short, long)]
         provider: String,
         /// Sign in to a new account through the tool's own sign-in, in a
@@ -482,7 +482,7 @@ fn main() {
                 if let Some(app) = editor {
                     // Programs live under the real home, whatever --home says.
                     // No editor installed, nothing reads the login (the
-                    // Antigravity 2 app is not Antigravity's editor).
+                    // Antigravity 2 app is not Antigravity IDE).
                     let home =
                         dirs::home_dir().ok_or_else(|| anyhow::anyhow!("no home directory"))?;
                     if app.find(&home).is_none() {

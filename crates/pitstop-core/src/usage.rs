@@ -5,12 +5,18 @@
 //! - Cursor: `POST https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage`,
 //!   as the editor's own usage panel does, then `…/GetPlanInfo` for the plan
 //!   as its site names it;
-//! - Antigravity: not asked at all. The quota is the one Antigravity itself
+//! - Antigravity IDE: not asked at all. The quota is the one Antigravity itself
 //!   last read and kept with the login (see `provider::antigravity::quota`).
 //! - DeepSeek: `GET https://api.deepseek.com/user/balance`, the prepaid
 //!   balance (no model request, nothing spent);
 //! - Grok: `GET https://cli-chat-proxy.grok.com/v1/billing`, the weekly pool
 //!   Grok Build's own `/usage` reads.
+//! - Antigravity in T3 Code: not asked by Piaz Switch. T3 Code's own agy
+//!   runs `agy usage --json` in a private home holding a copy of the login,
+//!   as T3 Code does for itself (see [`crate::agy_usage`]). agy may renew
+//!   the access token in that home; Google keeps the refresh token as it
+//!   was (measured 2026-12-08), so the login in use and the parked copy
+//!   both still work, and neither is written by a read.
 //!
 //! Pitstop never refreshes a live login. Refreshing rotates the refresh
 //! token, and the live login is the tool's to renew — two holders renewing
@@ -132,30 +138,44 @@ pub trait UsageApi: Sync {
     fn deepseek(&self, api_key: &str) -> Result<Value, FetchError>;
     /// Grok Build's weekly pool for its access token, as its `/usage` reads it.
     fn grok(&self, access_token: &str) -> Result<Value, FetchError>;
+    /// What `agy usage --json` answers for a login of Antigravity in T3 Code,
+    /// the token file's bytes: agy asks Google, never Piaz Switch (see
+    /// [`crate::agy_usage`]). A login agy says to sign in again with is
+    /// [`FetchError::Unauthorized`].
+    fn agy(&self, login: &[u8]) -> Result<Value, FetchError>;
 }
 
-/// Anthropic and OpenAI over the network.
+/// Anthropic and OpenAI over the network; Antigravity in T3 Code through
+/// T3 Code's own agy.
 pub struct Http {
     agent: ureq::Agent,
+    /// Whether agy may be run: not for a request someone is waiting on,
+    /// which agy, at about five seconds a read, would outlast.
+    runs_agy: bool,
 }
+
+/// What a read of Antigravity in T3 Code made in a hurry (a switch waiting
+/// on it) comes to: agy is not run, and the last reading stands in.
+pub const AGY_NOT_IN_A_HURRY: &str = "agy is not run for a quick read";
 
 impl Http {
     pub fn new() -> Self {
-        Self::timing_out_after(READ_TIMEOUT)
+        Self::timing_out_after(READ_TIMEOUT, true)
     }
 
-    /// For a request someone is waiting on: given up on sooner.
+    /// For a request someone is waiting on: given up on sooner, and agy is
+    /// not run for it.
     pub fn brief() -> Self {
-        Self::timing_out_after(BRIEF_TIMEOUT)
+        Self::timing_out_after(BRIEF_TIMEOUT, false)
     }
 
-    fn timing_out_after(timeout: Duration) -> Self {
+    fn timing_out_after(timeout: Duration, runs_agy: bool) -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(timeout))
             .http_status_as_error(false)
             .build()
             .into();
-        Self { agent }
+        Self { agent, runs_agy }
     }
 }
 
@@ -273,6 +293,15 @@ impl UsageApi for Http {
                 .call()
         });
         answer(response, "xAI")
+    }
+
+    fn agy(&self, login: &[u8]) -> Result<Value, FetchError> {
+        if !self.runs_agy {
+            return Err(FetchError::Other(AGY_NOT_IN_A_HURRY.into()));
+        }
+        let home = dirs::home_dir()
+            .ok_or_else(|| FetchError::Other(crate::agy_usage::NOT_FOUND.into()))?;
+        crate::agy_usage::read(&home, login)
     }
 
     /// Asked once, never twice: an answer lost on the way back may already
@@ -778,6 +807,133 @@ pub fn grok_report(result: Result<Value, FetchError>) -> UsageReport {
             || UsageReport::Failed("xAI sent no usage".into()),
             UsageReport::Ok,
         ),
+        Err(FetchError::Unauthorized) => UsageReport::Unauthorized,
+        Err(FetchError::Other(message)) => UsageReport::Failed(message),
+    }
+}
+
+/// What a read of Antigravity in T3 Code came to when agy answered without
+/// a limit to show.
+pub const AGY_NO_USAGE: &str = "agy sent no usage";
+
+/// `agy usage --json` (agy 1.5.25, 2026-12): `{"status": "SUCCESS",
+/// "command": {"data": {"groups": [{name, buckets: [{id, name, window,
+/// remaining_fraction, reset_time}]}]}}}`. Each bucket is a window named by
+/// its length and its pool, as the Antigravity IDE names its pools: `5h
+/// Gemini`, `week Gemini`, `5h Claude & GPT`, `week Claude & GPT`. A reset
+/// at or before the epoch is no clock running. A bucket with no share left
+/// to read is skipped; an answer that is not a success, or has no bucket
+/// left, is none.
+pub fn parse_agy(body: &Value) -> Option<Usage> {
+    if body.get("status").and_then(Value::as_str) != Some("SUCCESS") {
+        return None;
+    }
+    let groups = body.pointer("/command/data/groups")?.as_array()?;
+    let mut windows: Vec<Window> = Vec::new();
+    for group in groups {
+        let group_name = group.get("name").and_then(Value::as_str);
+        let buckets = group.get("buckets").and_then(Value::as_array);
+        for bucket in buckets.into_iter().flatten() {
+            let Some(reading) = agy_window(group_name, bucket) else {
+                continue;
+            };
+            match windows.iter_mut().find(|w| w.label == reading.label) {
+                Some(w) if reading.percent > w.percent => *w = reading,
+                Some(_) => {}
+                None => windows.push(reading),
+            }
+        }
+    }
+    (!windows.is_empty()).then_some(Usage {
+        windows,
+        balance: None,
+        plan: None,
+    })
+}
+
+fn agy_window(group_name: Option<&str>, bucket: &Value) -> Option<Window> {
+    let left = bucket
+        .get("remaining_fraction")
+        .and_then(Value::as_f64)
+        .filter(|f| f.is_finite())?
+        .clamp(0.0, 1.0);
+    let percent = ((1.0 - left) * 1000.0).round() / 10.0;
+    let text = |key: &str| bucket.get(key).and_then(Value::as_str).unwrap_or_default();
+    let (id, name) = (text("id").to_lowercase(), text("name").to_lowercase());
+    let pool = agy_pool(group_name, &id);
+    let window = text("window").trim().to_lowercase();
+    let window = if window.is_empty() {
+        // `gemini-5h`, `3p-weekly`; else the bucket's own name.
+        let tail = id.rsplit('-').next().unwrap_or_default();
+        match tail {
+            "5h" | "weekly" => tail.to_owned(),
+            _ if name.contains("five hour") || name.contains("5h") => "5h".into(),
+            _ if name.contains("week") => "weekly".into(),
+            _ => String::new(),
+        }
+    } else {
+        window
+    };
+    let (head, length_secs) = match window.as_str() {
+        "5h" => ("5h".to_owned(), Some(FIVE_HOURS)),
+        "weekly" | "week" | "7d" => ("week".to_owned(), Some(WEEK)),
+        other => (other.to_owned(), None),
+    };
+    let label = match (head.is_empty(), pool.is_empty()) {
+        (false, false) => format!("{head} {pool}"),
+        (false, true) => head,
+        (true, _) => pool,
+    };
+    if label.is_empty() {
+        return None;
+    }
+    let resets_at = bucket
+        .get("reset_time")
+        .and_then(Value::as_str)
+        .and_then(parse_rfc3339)
+        .filter(|at| *at > 0);
+    Some(Window {
+        label,
+        percent,
+        resets_at,
+        length_secs,
+        quiet: false,
+        // Unused, with no clock running: its period starts with the first use.
+        idle: percent == 0.0 && resets_at.is_none(),
+    })
+}
+
+/// The pool a bucket draws on, named as the Antigravity IDE names it: Gemini,
+/// or every other maker's models together.
+fn agy_pool(group_name: Option<&str>, id: &str) -> String {
+    use crate::provider::antigravity::OTHER_MODELS;
+    let group = group_name.unwrap_or_default().trim();
+    let lower = group.to_lowercase();
+    if lower.contains("gemini") {
+        return "Gemini".into();
+    }
+    if lower.contains("claude") || lower.contains("gpt") {
+        return OTHER_MODELS.into();
+    }
+    if !group.is_empty() {
+        // A pool agy may add later, by its own name.
+        let plain = group
+            .strip_suffix(" Models")
+            .or_else(|| group.strip_suffix(" models"))
+            .unwrap_or(group);
+        return plain.trim().to_owned();
+    }
+    match id.split('-').next().unwrap_or_default() {
+        "gemini" => "Gemini".into(),
+        "3p" => OTHER_MODELS.into(),
+        _ => String::new(),
+    }
+}
+
+pub(crate) fn agy_report(result: Result<Value, FetchError>) -> UsageReport {
+    match result {
+        Ok(body) => parse_agy(&body)
+            .map_or_else(|| UsageReport::Failed(AGY_NO_USAGE.into()), UsageReport::Ok),
         Err(FetchError::Unauthorized) => UsageReport::Unauthorized,
         Err(FetchError::Other(message)) => UsageReport::Failed(message),
     }
@@ -1589,5 +1745,198 @@ mod tests {
         let live = json!({"accessToken": "AT", "refreshToken": "R",
             "expiresAt": later, "refreshTokenExpiresAt": lapsed});
         assert!(matches!(claude_token(&login(live), now), Token::Valid(t) if t == "AT"));
+    }
+
+    // ---- Antigravity in T3 Code: `agy usage --json`
+
+    /// What agy 1.5.25 answered (2026-12-08), trimmed, every value made up.
+    fn agy_answer() -> Value {
+        json!({"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly",
+                 "remaining_fraction": 0.8397, "reset_time": "2026-12-14T07:14:03Z"},
+                {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h",
+                 "remaining_fraction": 1, "reset_time": "2026-12-08T12:20:12Z"}]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly",
+                 "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+                {"id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h",
+                 "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}]}]}},
+            "conversation_id": "", "response": "made up", "usage": {}})
+    }
+
+    #[test]
+    fn agy_answer_becomes_four_windows_told_apart() {
+        let usage = parse_agy(&agy_answer()).unwrap();
+        assert_eq!(
+            usage.windows,
+            [
+                Window {
+                    label: "week Gemini".into(),
+                    percent: 16.0,
+                    resets_at: parse_rfc3339("2026-12-14T07:14:03Z"),
+                    length_secs: Some(WEEK),
+                    quiet: false,
+                    idle: false,
+                },
+                Window {
+                    label: "5h Gemini".into(),
+                    percent: 0.0,
+                    resets_at: parse_rfc3339("2026-12-08T12:20:12Z"),
+                    length_secs: Some(FIVE_HOURS),
+                    quiet: false,
+                    idle: false,
+                },
+                Window {
+                    label: "week Claude & GPT".into(),
+                    percent: 0.0,
+                    resets_at: None,
+                    length_secs: Some(WEEK),
+                    quiet: false,
+                    idle: true,
+                },
+                Window {
+                    label: "5h Claude & GPT".into(),
+                    percent: 0.0,
+                    resets_at: None,
+                    length_secs: Some(FIVE_HOURS),
+                    quiet: false,
+                    idle: true,
+                },
+            ]
+        );
+        assert_eq!((&usage.balance, &usage.plan), (&None, &None));
+        let now = parse_rfc3339("2026-12-08T10:20:12Z").unwrap();
+        assert_eq!(
+            usage.summary(now),
+            "week Gemini 16% (5d20h) · 5h Gemini 0% (2h00m) · week Claude & GPT 0% (not started) · 5h Claude & GPT 0% (not started)"
+        );
+    }
+
+    /// A read someone waits on (a switch) would be outlasted by agy: it is
+    /// not run, and the last reading stands in (see `duty::keep_last_good`).
+    #[test]
+    fn a_quick_read_never_runs_agy() {
+        let login = br#"{"token":{"refresh_token":"fake-refresh"}}"#;
+        assert!(matches!(
+            Http::brief().agy(login),
+            Err(FetchError::Other(why)) if why == AGY_NOT_IN_A_HURRY
+        ));
+    }
+
+    #[test]
+    fn agy_names_a_group_or_window_it_does_not_say_from_the_bucket() {
+        let body = json!({"status": "SUCCESS", "command": {"data": {"groups": [
+            {"buckets": [
+                {"id": "gemini-5h", "remaining_fraction": 0.25},
+                {"id": "3p-weekly", "remaining_fraction": 0.5}]},
+            {"name": "Gemini Models", "buckets": [
+                {"name": "Weekly Limit Remaining", "remaining_fraction": 0.9}]}]}}});
+        let read: Vec<_> = parse_agy(&body)
+            .unwrap()
+            .windows
+            .into_iter()
+            .map(|w| (w.label, w.percent, w.length_secs, w.resets_at, w.idle))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("5h Gemini".into(), 75.0, Some(FIVE_HOURS), None, false),
+                ("week Claude & GPT".into(), 50.0, Some(WEEK), None, false),
+                ("week Gemini".into(), 10.0, Some(WEEK), None, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn agy_keeps_the_fuller_of_two_buckets_read_as_one_window() {
+        let body = json!({"status": "SUCCESS", "command": {"data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"window": "5h", "remaining_fraction": 0.7},
+                {"window": "5h", "remaining_fraction": 0.4},
+                {"window": "5h", "remaining_fraction": 0.9}]}]}}});
+        let usage = parse_agy(&body).unwrap();
+        assert_eq!(usage.windows.len(), 1);
+        assert_eq!(usage.windows[0].percent, 60.0);
+    }
+
+    #[test]
+    fn agy_skips_a_bucket_without_a_share_left_and_clamps_the_rest() {
+        let body = json!({"status": "SUCCESS", "command": {"data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"window": "5h"},
+                {"window": "5h", "remaining_fraction": null},
+                {"window": "5h", "remaining_fraction": "0.5"},
+                {"window": "weekly", "remaining_fraction": -0.2,
+                 "reset_time": "2026-12-14T07:14:03Z"}]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"window": "weekly", "remaining_fraction": 1.5}]}]}}});
+        let read: Vec<_> = parse_agy(&body)
+            .unwrap()
+            .windows
+            .into_iter()
+            .map(|w| (w.label, w.percent))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("week Gemini".into(), 100.0),
+                ("week Claude & GPT".into(), 0.0)
+            ]
+        );
+    }
+
+    #[test]
+    fn agy_reads_a_reset_at_or_before_the_epoch_as_no_clock() {
+        for reset in [
+            json!("1970-01-01T00:00:00Z"),
+            json!("1969-12-31T23:00:00Z"),
+            json!("garbage"),
+            json!(null),
+        ] {
+            let body = json!({"status": "SUCCESS", "command": {"data": {"groups": [
+                {"name": "Gemini Models", "buckets": [
+                    {"window": "5h", "remaining_fraction": 0.5, "reset_time": reset}]}]}}});
+            let w = &parse_agy(&body).unwrap().windows[0];
+            assert_eq!(w.resets_at, None, "{reset}");
+            // something used, no clock: still under way, never "not started"
+            assert!(!w.idle, "{reset}");
+        }
+    }
+
+    #[test]
+    fn an_agy_answer_without_success_or_a_usable_bucket_is_no_reading() {
+        let mut failed = agy_answer();
+        failed["status"] = json!("ERROR");
+        assert!(parse_agy(&failed).is_none());
+        let mut unsaid = agy_answer();
+        unsaid.as_object_mut().unwrap().remove("status");
+        assert!(parse_agy(&unsaid).is_none());
+        for empty in [
+            json!({"status": "SUCCESS"}),
+            json!({"status": "SUCCESS", "command": {"data": {"groups": []}}}),
+            json!({"status": "SUCCESS", "command": {"data": {"groups": [{"name": "Gemini Models"}]}}}),
+            json!({"status": "SUCCESS", "command": {"data": {"groups": [
+                {"name": "Gemini Models", "buckets": [{"window": "5h"}]}]}}}),
+            json!([]),
+        ] {
+            assert!(parse_agy(&empty).is_none(), "{empty}");
+        }
+        assert!(matches!(
+            agy_report(Ok(failed)),
+            UsageReport::Failed(why) if why == AGY_NO_USAGE
+        ));
+        assert!(matches!(
+            agy_report(Ok(agy_answer())),
+            UsageReport::Ok(u) if u.windows.len() == 4
+        ));
+        assert!(matches!(
+            agy_report(Err(FetchError::Unauthorized)),
+            UsageReport::Unauthorized
+        ));
+        assert!(matches!(
+            agy_report(Err(FetchError::Other("x".into()))),
+            UsageReport::Failed(why) if why == "x"
+        ));
     }
 }

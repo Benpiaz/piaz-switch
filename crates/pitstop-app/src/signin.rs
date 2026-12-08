@@ -89,8 +89,8 @@ fn stopped(provider: ProviderId, code_sent: bool, output: &str) -> UiError {
     UiError::new("signIn", last)
 }
 
-/// Whether a sign-in to `provider` is running: Antigravity's runs as a
-/// window of Antigravity itself, which closing Antigravity would close too.
+/// Whether a sign-in to `provider` is running: Antigravity IDE's runs as a
+/// window of Antigravity IDE itself, which closing it would close too.
 pub fn running_for(app: &AppHandle, provider: ProviderId) -> bool {
     let state = app.state::<AppState>();
     let job = state.sign_in.lock();

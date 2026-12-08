@@ -67,8 +67,10 @@ impl ProviderId {
             ProviderId::ClaudeCode => "Claude Code",
             ProviderId::Codex => "Codex",
             ProviderId::Cursor => "Cursor",
-            ProviderId::Antigravity => "Antigravity",
-            ProviderId::AntigravityCli => "Antigravity (T3 Code)",
+            // The editor, apart from Antigravity as T3 Code runs it, which
+            // goes by the plain name.
+            ProviderId::Antigravity => "Antigravity IDE",
+            ProviderId::AntigravityCli => "Antigravity",
             ProviderId::DeepSeek => "DeepSeek",
             ProviderId::Grok => "Grok",
         }
@@ -166,5 +168,40 @@ pub fn provider_for(id: ProviderId) -> Box<dyn Provider> {
         ProviderId::AntigravityCli => Box::new(antigravity_cli::AntigravityCli),
         ProviderId::DeepSeek => Box::new(deepseek::DeepSeek),
         ProviderId::Grok => Box::new(grok::Grok),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_two_antigravities_are_shown_apart_and_kept_under_their_old_ids() {
+        // Shown: the editor as "Antigravity IDE", T3 Code's agy as plain
+        // "Antigravity". Kept (state.json, vault, activity log, telemetry):
+        // the ids, which the new names did not touch.
+        assert_eq!(ProviderId::Antigravity.display_name(), "Antigravity IDE");
+        assert_eq!(ProviderId::AntigravityCli.display_name(), "Antigravity");
+        assert_eq!(ProviderId::Antigravity.as_str(), "antigravity");
+        assert_eq!(ProviderId::AntigravityCli.as_str(), "antigravity-cli");
+        assert_eq!(
+            serde_json::to_value(ProviderId::Antigravity).unwrap(),
+            serde_json::json!("antigravity")
+        );
+        assert_eq!(
+            serde_json::to_value(ProviderId::AntigravityCli).unwrap(),
+            serde_json::json!("antigravity-cli")
+        );
+        assert_eq!(
+            ProviderId::parse("antigravity").unwrap(),
+            ProviderId::Antigravity
+        );
+        assert_eq!(
+            ProviderId::parse("antigravity-cli").unwrap(),
+            ProviderId::AntigravityCli
+        );
+        // A display name is not an id.
+        assert!(ProviderId::parse("Antigravity IDE").is_err());
+        assert!(ProviderId::parse("Antigravity").is_err());
     }
 }

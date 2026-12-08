@@ -15,7 +15,8 @@
 //! switch writes the file and is for what agy reads afterwards. A running agy
 //! is never stopped. T3 Code keeps a copy of the file under
 //! `<profile>/usage-home` for its own `agy usage`: that copy is T3 Code's and
-//! is never touched. No quota is read for this provider.
+//! is never touched. Limits are read by running agy itself on a copy of a
+//! login, in a private home (see [`crate::agy_usage`]).
 
 use std::path::{Path, PathBuf};
 
@@ -62,6 +63,20 @@ fn login(blob: &[u8]) -> Option<Value> {
     all.get("token")
         .and_then(|token| text(token, "refresh_token"))
         .map(|_| all)
+}
+
+/// Whether a token file holds a login agy could use: its own shape, with a
+/// refresh token. Only such a login is handed to agy to read limits with.
+pub(crate) fn usable(blob: &[u8]) -> bool {
+    login(blob).is_some()
+}
+
+/// Whether a token file is in agy's own shape (a `token` object), usable or
+/// not: one without a refresh token agy could renew is signed out, not a
+/// login in a shape not known here.
+pub(crate) fn agy_shaped(blob: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(blob)
+        .is_ok_and(|all| matches!(all.get("token"), Some(Value::Object(_))))
 }
 
 /// Whether a token file holds a login, known here or not. agy's own shape
@@ -168,7 +183,7 @@ pub(crate) mod tests {
     fn the_id_is_named_and_parsed_as_ruled() {
         let id = ProviderId::AntigravityCli;
         assert_eq!(id.as_str(), "antigravity-cli");
-        assert_eq!(id.display_name(), "Antigravity (T3 Code)");
+        assert_eq!(id.display_name(), "Antigravity");
         assert_eq!(ProviderId::parse("antigravity-cli").unwrap(), id);
         assert_eq!(ProviderId::parse("agy").unwrap(), id);
         assert_eq!(serde_json::to_string(&id).unwrap(), r#""antigravity-cli""#);

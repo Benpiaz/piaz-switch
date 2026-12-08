@@ -135,7 +135,24 @@ pub enum UsageView {
         rate_limited: bool,
         /// No answer came back: offline, or a link too slow to finish the read.
         offline: bool,
+        /// A reason the window words itself, where the read says one
+        /// (Antigravity in T3 Code: `agyNotFound`, `agyTooOld`, `agyTooSlow`,
+        /// `agyUnknownLogin`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        why: Option<&'static str>,
     },
+}
+
+/// What a failed read's message says, where the window words it itself.
+fn failure_why(message: &str) -> Option<&'static str> {
+    use pitstop_core::agy_usage;
+    match message {
+        agy_usage::NOT_FOUND => Some("agyNotFound"),
+        agy_usage::TOO_OLD => Some("agyTooOld"),
+        agy_usage::TOOK_TOO_LONG => Some("agyTooSlow"),
+        agy_usage::UNKNOWN_LOGIN => Some("agyUnknownLogin"),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -393,6 +410,7 @@ impl From<&UsageReport> for UsageView {
                 message: message.clone(),
                 rate_limited: message == pitstop_core::usage::RATE_LIMITED,
                 offline: message.starts_with(pitstop_core::usage::NETWORK),
+                why: failure_why(message),
             },
         }
     }
@@ -517,7 +535,7 @@ pub fn menu(snapshot: &Snapshot, lang: Lang, clock: &dyn Fn(i64) -> String) -> V
                 title,
                 checked: account.in_use,
             });
-            if let Some(line) = account_line(account, lang, snapshot.now) {
+            if let Some(line) = account_line(tool.id, account, lang, snapshot.now) {
                 lines.push(MenuLine::Note(line));
             }
         }
@@ -597,14 +615,14 @@ pub fn menu(snapshot: &Snapshot, lang: Lang, clock: &dyn Fn(i64) -> String) -> V
     lines
 }
 
-/// The line under an account: its limits (a limit for one model is left
-/// out), or why there are none to show.
-fn account_line(account: &AccountView, lang: Lang, now: i64) -> Option<String> {
+/// The line under an account of `tool`'s: its limits (a limit for one
+/// model is left out), or why there are none to show.
+fn account_line(tool: &str, account: &AccountView, lang: Lang, now: i64) -> Option<String> {
     match account.usage.as_ref()? {
         UsageView::Ok { windows, balance } => {
             let parts: Vec<String> = windows
                 .iter()
-                .filter(|w| !w.label.starts_with("week "))
+                .filter(|w| !crate::tray_look::per_model(tool, &w.label))
                 .map(|w| {
                     if w.label == pitstop_core::usage::BALANCE {
                         // Money left, not a share: the amount while there is some.
@@ -640,12 +658,12 @@ fn account_line(account: &AccountView, lang: Lang, now: i64) -> Option<String> {
 /// for one model counts only when there is no other.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn tray_title(snapshot: &Snapshot) -> Option<String> {
-    let account = snapshot
+    let (tool, account) = snapshot
         .tools
         .iter()
-        .find_map(|t| t.accounts.iter().find(|a| a.in_use))?;
+        .find_map(|t| Some((t.id, t.accounts.iter().find(|a| a.in_use)?)))?;
     // The tray icon's bar follows the same limit.
-    Some(match crate::tray_look::fullest(account) {
+    Some(match crate::tray_look::fullest(tool, account) {
         Some(percent) => format!("{} {percent:.0}%", account.name),
         None => account.name.clone(),
     })
@@ -1068,6 +1086,10 @@ mod tests {
             Err(pitstop_core::usage::FetchError::Unauthorized)
         }
 
+        fn agy(&self, _: &[u8]) -> Result<serde_json::Value, pitstop_core::usage::FetchError> {
+            Err(pitstop_core::usage::FetchError::Unauthorized)
+        }
+
         fn claude_profile(
             &self,
             _: &str,
@@ -1214,61 +1236,118 @@ mod tests {
         );
     }
 
+    /// What agy answers for `usage --json`, made up: Gemini's week at
+    /// `week`% and its five hours at `five`%, Claude and GPT untouched.
+    fn agy_reading(name: &str, week: f64, five: f64) -> AccountUsage {
+        let left = |used: f64| (100.0 - used) / 100.0;
+        let answer = serde_json::json!({"status": "SUCCESS", "command": {"data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"window": "weekly", "remaining_fraction": left(week), "reset_time": "2099-01-01T00:00:00Z"},
+                {"window": "5h", "remaining_fraction": left(five), "reset_time": "2099-01-01T00:00:00Z"}]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"window": "weekly", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+                {"window": "5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}]}]}}});
+        AccountUsage {
+            provider: ProviderId::AntigravityCli,
+            name: name.into(),
+            report: UsageReport::Ok(pitstop_core::usage::parse_agy(&answer).unwrap()),
+        }
+    }
+
     #[test]
-    fn antigravity_in_t3_code_shows_its_accounts_with_no_limits_and_nothing_wrong() {
+    fn a_failed_agy_read_says_why_in_the_windows_words() {
+        use pitstop_core::agy_usage;
+        let why = |message: &str| match UsageView::from(&UsageReport::Failed(message.into())) {
+            UsageView::Failed { why, .. } => why,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(why(agy_usage::NOT_FOUND), Some("agyNotFound"));
+        assert_eq!(why(agy_usage::TOO_OLD), Some("agyTooOld"));
+        assert_eq!(why(agy_usage::TOOK_TOO_LONG), Some("agyTooSlow"));
+        assert_eq!(why(agy_usage::UNKNOWN_LOGIN), Some("agyUnknownLogin"));
+        assert_eq!(why("agy stopped with exit code 3"), None);
+        let json = |message: &str| {
+            serde_json::to_value(UsageView::from(&UsageReport::Failed(message.into()))).unwrap()
+        };
+        assert_eq!(json(agy_usage::TOO_OLD)["why"], "agyTooOld");
+        // other reads keep the shape they had
+        assert!(json("Anthropic answered 500").get("why").is_none());
+    }
+
+    #[test]
+    fn antigravity_in_t3_code_shows_its_four_limits_everywhere() {
         let engine = Engine::new(FakeHost::new());
         agy_signed_in_as(engine.host(), "first@example.com");
         engine.enroll(ProviderId::AntigravityCli, "first").unwrap();
         agy_signed_in_as(engine.host(), "second@example.com");
         engine.enroll(ProviderId::AntigravityCli, "second").unwrap();
-        // What a usage read answers for it: nothing to read, and no error.
-        let none = |name: &str| AccountUsage {
-            provider: ProviderId::AntigravityCli,
-            name: name.into(),
-            report: UsageReport::Ok(Usage::default()),
-        };
-        let snapshot = snapshot_of(&engine, &[none("first"), none("second")]);
+        let usage = [
+            agy_reading("first", 16.0, 0.0),
+            agy_reading("second", 92.0, 10.0),
+        ];
+        let snapshot = snapshot_of(&engine, &usage);
         let tool = snapshot
             .tools
             .iter()
             .find(|t| t.id == "antigravity-cli")
             .unwrap();
-        assert_eq!(tool.name, "Antigravity (T3 Code)");
-        let shown: Vec<(&str, Option<&str>, bool)> = tool
-            .accounts
-            .iter()
-            .map(|a| (a.name.as_str(), a.label.as_deref(), a.in_use))
-            .collect();
+        assert_eq!(tool.name, "Antigravity");
+        let second = tool.accounts.iter().find(|a| a.in_use).unwrap();
+        assert_eq!(second.name, "second");
+        let Some(UsageView::Ok { windows, .. }) = &second.usage else {
+            panic!("a reading for the account in use");
+        };
+        let labels: Vec<_> = windows.iter().map(|w| w.label.as_str()).collect();
         assert_eq!(
-            shown,
+            labels,
             [
-                ("first", Some("first@example.com"), false),
-                ("second", Some("second@example.com"), true),
+                "week Gemini",
+                "5h Gemini",
+                "week Claude & GPT",
+                "5h Claude & GPT"
             ]
         );
         assert!(snapshot.suggestions.is_empty());
 
+        // the tray: every limit under each account, a pool's week included
         let lines = menu(&snapshot, Lang::En, &clock);
-        assert!(lines.contains(&MenuLine::Account {
-            id: "use|antigravity-cli|first".into(),
-            title: "first".into(),
-            checked: false,
-        }));
         assert!(lines.contains(&MenuLine::Account {
             id: "use|antigravity-cli|second".into(),
             title: "second".into(),
             checked: true,
         }));
-        // No limit line under either, and no "unavailable".
-        assert_eq!(notes(&lines), ["Updated 23:58"], "{lines:?}");
-
-        let look = crate::tray_look::look(&snapshot);
-        assert!(!look.attention);
-        assert_eq!(look.level, crate::tray_look::Level::Unlit);
         assert_eq!(
-            crate::tray_look::tooltip(&snapshot, Lang::En),
-            "Piaz Switch
-second"
+            notes(&lines),
+            [
+                "weekly Gemini 16%, 5-hour Gemini 0%, weekly Claude & GPT 0%, 5-hour Claude & GPT 0%",
+                "weekly Gemini 92%, 5-hour Gemini 10%, weekly Claude & GPT 0%, 5-hour Claude & GPT 0%",
+                "Updated 23:58",
+            ],
+            "{lines:?}"
+        );
+        // the icon's bar and the tooltip follow Gemini's week, the fullest
+        let look = crate::tray_look::look(&snapshot);
+        assert_eq!(look.level, crate::tray_look::Level::Sliver);
+        assert!(!look.attention);
+        assert_eq!(tray_title(&snapshot).as_deref(), Some("second 92%"));
+        assert!(crate::tray_look::tooltip(&snapshot, Lang::En).contains("weekly Gemini 92% used"));
+
+        // run out of Gemini's week, and the other account is offered
+        let usage = [
+            agy_reading("first", 16.0, 0.0),
+            agy_reading("second", 100.0, 10.0),
+        ];
+        let snapshot = snapshot_of(&engine, &usage);
+        assert_eq!(snapshot.suggestions.len(), 1);
+        let offer = &snapshot.suggestions[0];
+        assert_eq!(
+            (
+                offer.provider,
+                offer.from.as_str(),
+                offer.to.as_str(),
+                offer.window.as_str()
+            ),
+            ("antigravity-cli", "second", "first", "week Gemini")
         );
     }
 }

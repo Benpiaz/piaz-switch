@@ -502,7 +502,7 @@ mod tests {
 
     #[test]
     fn a_jump_list_switch_t3_code_cannot_take_says_what_to_do_in_both_languages() {
-        let tool = "Antigravity (T3 Code)";
+        let tool = "Antigravity";
         let message = "English words from the switch";
         for lang in [Lang::En, Lang::Vi] {
             let why = lang.switch_failed_why("t3AntigravityMissing", "ben", tool, message);

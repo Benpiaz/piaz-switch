@@ -156,7 +156,7 @@ pub fn quota(blob: &[u8]) -> Option<Usage> {
 impl Antigravity {
     fn db(host: &dyn Host) -> PathBuf {
         editor::app(ProviderId::Antigravity)
-            .expect("Antigravity is an editor")
+            .expect("Antigravity IDE is an editor")
             .state_db(host)
     }
 
@@ -189,11 +189,13 @@ impl Provider for Antigravity {
     /// login lacks go, and so does the old format's.
     fn write_active(&self, host: &dyn Host, blob: &[u8]) -> Result<()> {
         if host.editor_running(ProviderId::Antigravity) {
-            return Err(Error::EditorStillOpen("Antigravity".into()));
+            return Err(Error::EditorStillOpen(
+                ProviderId::Antigravity.display_name().into(),
+            ));
         }
         let rows: BTreeMap<String, String> = rows_of(blob)
             .filter(signed_in)
-            .ok_or_else(|| Error::InvalidData("not an Antigravity login".into()))?
+            .ok_or_else(|| Error::InvalidData("not an Antigravity IDE login".into()))?
             .into_iter()
             .filter(|(k, _)| KEYS.contains(&k.as_str()))
             .collect();
@@ -431,7 +433,7 @@ pub(crate) mod tests {
     fn real_antigravity_login_reads() {
         let host = crate::host::RealHost::new();
         let Some(login) = Antigravity.read_active(&host).unwrap() else {
-            println!("Antigravity is signed out here");
+            println!("Antigravity IDE is signed out here");
             return;
         };
         println!("has an address: {}", login.details.label.is_some());

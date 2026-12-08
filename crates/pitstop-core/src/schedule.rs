@@ -478,6 +478,12 @@ mod tests {
         ) -> std::result::Result<serde_json::Value, crate::usage::FetchError> {
             unreachable!()
         }
+        fn agy(
+            &self,
+            _: &[u8],
+        ) -> std::result::Result<serde_json::Value, crate::usage::FetchError> {
+            unreachable!()
+        }
         fn claude(
             &self,
             _: &str,

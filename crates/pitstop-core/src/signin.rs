@@ -180,6 +180,13 @@ fn command_in(provider: ProviderId, search: &[PathBuf], home: &Path) -> Option<P
     find_in(program_name(provider), search).or_else(|| carried(provider, home))
 }
 
+/// The agy to read the limits of Antigravity in T3 Code with: T3 Code's own, else
+/// one on the search path (looked for only when T3 Code has none).
+pub fn agy_program(home: &Path) -> Option<PathBuf> {
+    let provider = ProviderId::AntigravityCli;
+    t3_agy(home).or_else(|| find_in(program_name(provider), &search_path(home)))
+}
+
 /// The folder T3 Code keeps this computer's tools in, named as Node names a
 /// platform and a processor: `win32-x64`, `darwin-arm64`, `linux-x64`.
 fn t3_platform() -> String {
@@ -679,7 +686,7 @@ enum Run {
     },
 }
 
-/// Delete what sign-ins and warm-ups left in the temporary folder when the
+/// Delete what sign-ins, warm-ups and limit reads left in the temporary folder when the
 /// app or the computer stopped under them: they may hold a login. Only those
 /// older than an hour, so one running in another copy is left alone.
 pub fn sweep_leftovers() {
@@ -690,7 +697,8 @@ pub fn sweep_leftovers() {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if !(name.starts_with("pitstop-signin-") || name.starts_with("pitstop-warm-")) {
+        let ours = ["pitstop-signin-", "pitstop-warm-", "pitstop-usage-"];
+        if !ours.iter().any(|prefix| name.starts_with(prefix)) {
             continue;
         }
         let old = entry
@@ -714,7 +722,9 @@ pub struct Session {
     dir: PrivateDir,
 }
 
-fn no_window(cmd: &mut Command) {
+/// No console window on Windows; on Unix a process group of its own, so
+/// [`kill_tree`] reaches what it starts.
+pub(crate) fn no_window(cmd: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1530,6 +1540,18 @@ mod tests {
             command_in(ProviderId::AntigravityCli, &[], home.path()),
             Some(ours)
         );
+    }
+
+    #[test]
+    fn limits_are_read_with_t3_codes_own_agy_first() {
+        let home = tempfile::tempdir().unwrap();
+        // none of T3 Code's: whatever the search path holds, if anything
+        assert_eq!(
+            agy_program(home.path()),
+            find_in("agy", &search_path(home.path()))
+        );
+        let t3 = t3_agy_at(home.path(), &t3_platform(), "r1");
+        assert_eq!(agy_program(home.path()), Some(t3));
     }
 
     #[test]
