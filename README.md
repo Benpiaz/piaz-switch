@@ -207,6 +207,7 @@ ends its sign-in: start it again. Only `agy` talks to Google.
 
 DeepSeek and Grok sign in by themselves, so Piaz Switch names the login they are left
 with: add the key in OpenCode, or run `grok login`, and the app offers to name it.
+DeepSeek appears in Add Account once OpenCode holds a DeepSeek key.
 For another account, name the one in use first, then put the next one in.
 
 ## Build from source
@@ -256,6 +257,9 @@ Start Piaz Switch (from the Start menu on Windows, or `Piaz Switch.exe` from the
   button on each tool's group opens it with that tool already chosen. The dialog picks
   the tool from tiles (when more than one can be added) and fills in the next name of
   a numbered series (ben1, ben2 → ben3), ready to accept with Enter (Return on a Mac).
+  It offers only tools that can be added on this computer: Antigravity IDE only where
+  Piaz Switch finds it, and DeepSeek only once OpenCode holds a DeepSeek key. A tool
+  you already have accounts of is always offered.
   If a tool is signed in to an account Piaz Switch doesn't manage yet, the window offers
   to **Name** it, which parks that login as it is.
 - **Usage**: what Claude Code and Codex used over the past 24 hours, 7, 30 or 90
@@ -467,7 +471,8 @@ còn bao nhiêu hạn mức (5 giờ, tuần, tháng, theo model).
   chỉ gộp các tài khoản đó.
 - **DeepSeek** (key trong OpenCode) và **Grok** (Grok Build): DeepSeek hiện số dư
   còn lại, Grok hiện hạn mức tuần. Hai công cụ này tự đăng nhập: thêm key trong
-  OpenCode hoặc chạy `grok login`, rồi đặt tên trong Piaz Switch.
+  OpenCode hoặc chạy `grok login`, rồi đặt tên trong Piaz Switch. DeepSeek chỉ hiện
+  trong hộp thoại Thêm tài khoản khi OpenCode đã có key DeepSeek.
 - **Antigravity trong T3 Code** (trong app tên là **Antigravity**): Antigravity mà
   T3 Code chạy (lệnh `agy` riêng của T3 Code), tách khỏi Antigravity IDE. Chuyển tài khoản thì các thread T3 Code mở từ giờ
   dùng tài khoản mới; thread đang chạy có thể vẫn giữ tài khoản cũ cho tới khi khởi
@@ -548,6 +553,9 @@ năng này, nên cần tải bản 0.3.0 bằng tay một lần.
 nhỏ ở nhóm của từng công cụ trong app. Đừng dùng `/login` của Claude Code hay
 `codex login`, vì chúng thay luôn tài khoản đang dùng. Cũng đừng đăng xuất ngay trong
 các công cụ (Claude Code, Codex…): đăng xuất sẽ huỷ luôn login mà Piaz Switch đã park.
+Hộp thoại chỉ đưa ra công cụ thêm được trên máy này: Antigravity IDE chỉ khi Piaz
+Switch tìm thấy nó, DeepSeek chỉ khi OpenCode đã có key DeepSeek. Công cụ đã có tài
+khoản thì luôn có mặt.
 
 - **Cursor**: app mở trang đăng nhập chính thức của Cursor trong trình duyệt. Nếu
   trình duyệt đang đăng nhập Cursor bằng tài khoản khác, hãy dán link vào cửa sổ

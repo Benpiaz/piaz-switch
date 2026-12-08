@@ -1235,10 +1235,35 @@ const T3_AGY = "antigravity-cli";
  * Switch names the login they are left with rather than signing in. */
 const SIGNS_IN_ITSELF = { deepseek: "OpenCode", grok: "Grok" };
 
-/** The tools the Add dialog offers: a tool that signs in by itself only
- * where it is there, since it can't be added any other way. */
+/** The tools the Add dialog offers: those that can be added on this
+ * computer. One with accounts always is (its section's Add, and signing in
+ * again, go through the dialog). Without accounts:
+ * - a tool that signs in by itself only where it is there, since it can't be
+ *   added any other way;
+ * - Antigravity IDE not once it is known to be missing (while the app is
+ *   still looking, `installed` is null and it stays);
+ * - DeepSeek only once OpenCode holds a key (`live.state` is not
+ *   "loggedOut", which is what model.rs's `LiveView::LoggedOut` sends):
+ *   without one there is nothing to name.
+ * Every other tool is offered, greyed with a footnote where it is missing. */
+function offeredToAdd(tool) {
+  if (tool.accounts.length) return true;
+  if (tool.installed === false && (SIGNS_IN_ITSELF[tool.id] || tool.id === "antigravity")) return false;
+  if (tool.id === "deepseek" && (!tool.live || tool.live.state === "loggedOut")) return false;
+  return true;
+}
+
 function addable(tools) {
-  return tools.filter((x) => !(SIGNS_IN_ITSELF[x.id] && x.installed === false && !x.accounts.length));
+  return tools.filter(offeredToAdd);
+}
+
+/** The tool the Add dialog starts on: `provider` where it is offered, else
+ * the first offered tool that is there, else Claude Code. */
+function addChoice(provider, tools) {
+  const offered = addable(tools);
+  if (provider && offered.some((x) => x.id === provider)) return provider;
+  const usable = offered.filter((x) => x.installed !== false || x.accounts.length);
+  return (usable[0] && usable[0].id) || "claude-code";
 }
 
 /** Why a switch failed. An editor that isn't there is named by its tool's
@@ -1555,6 +1580,13 @@ function slideSegmented(root, before) {
 const DIALOGS = {
   signin() {
     const d = dialog;
+    // A tool no longer offered since the form opened (its key removed in
+    // OpenCode, say) gives way to one that is.
+    if (!d.again && d.phase === "form" && snap && !addable(snap.tools).some((x) => x.id === d.provider)) {
+      d.provider = addChoice(null, snap.tools);
+      d.error = null;
+      if (d.name === d.suggested) d.name = d.suggested = nextName(toolOf(d.provider));
+    }
     const tool = toolOf(d.provider);
     const toolName = tool ? tool.name : d.provider;
     if (d.phase === "running") {
@@ -1671,17 +1703,15 @@ const DIALOGS = {
               !self && nameBroken ? nameHint(d) : null,
             ],
         missing.map((x) =>
-          // Antigravity IDE counts only as the editor: say so, since the Antigravity 2 app may be there.
+          // Antigravity IDE is never here: a missing one isn't offered at all.
           h("p", {
             class: "footnote",
             text:
-              x.id === "antigravity"
-                ? t("appMissingAntigravity")
-                : x.id === T3_AGY
-                  ? t("toolMissingAgy")
-                  : isEditor(x.id)
-                    ? t("appMissing", { tool: x.name })
-                    : t("toolMissing", { tool: x.name, program: x.id === "codex" ? "codex" : "claude" }),
+              x.id === T3_AGY
+                ? t("toolMissingAgy")
+                : isEditor(x.id)
+                  ? t("appMissing", { tool: x.name })
+                  : t("toolMissing", { tool: x.name, program: x.id === "codex" ? "codex" : "claude" }),
           }),
         ),
         d.again || self
@@ -1932,9 +1962,8 @@ const DIALOGS = {
 };
 
 function openAdd(provider) {
-  const tools = addable(snap ? snap.tools : []);
-  const usable = tools.filter((x) => x.installed !== false || x.accounts.length);
-  const chosen = provider || (usable[0] && usable[0].id) || "claude-code";
+  // Never open on a tool the dialog doesn't offer.
+  const chosen = addChoice(provider, snap ? snap.tools : []);
   const name = nextName(toolOf(chosen));
   openDialog({ type: "signin", again: false, provider: chosen, name, suggested: name, phase: "form", error: null });
 }

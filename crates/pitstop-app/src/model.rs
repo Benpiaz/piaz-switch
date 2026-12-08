@@ -677,6 +677,24 @@ mod tests {
     use pitstop_core::usage::{Usage, Window};
 
     #[test]
+    fn the_window_hears_signed_in_to_nobody_as_logged_out() {
+        // app.js's `offeredToAdd` keys DeepSeek's tile on these: no key in
+        // OpenCode is "loggedOut", a key nobody named is "unmanaged".
+        assert_eq!(
+            serde_json::to_value(LiveView::LoggedOut).unwrap(),
+            serde_json::json!({ "state": "loggedOut" })
+        );
+        let unnamed = LiveView::Unmanaged {
+            label: Some("…abcd".into()),
+            plan: None,
+            recorded: None,
+        };
+        assert_eq!(serde_json::to_value(unnamed).unwrap()["state"], "unmanaged");
+        let named = LiveView::Account { name: "ben".into() };
+        assert_eq!(serde_json::to_value(named).unwrap()["state"], "account");
+    }
+
+    #[test]
     fn a_read_turned_away_for_coming_too_often_says_so_to_the_window() {
         let view = |message: &str| {
             serde_json::to_value(UsageView::from(&UsageReport::Failed(message.into()))).unwrap()

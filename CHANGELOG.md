@@ -51,6 +51,9 @@ status-line entries come from.
 - The editor shown until now as **Antigravity** is now shown as **Antigravity IDE**,
   so it isn't mistaken for Antigravity in T3 Code. Its accounts and settings stay as
   they are.
+- **Add Account** offers only tools that can be added on this computer: Antigravity
+  IDE no longer shows greyed out where it isn't installed, and DeepSeek shows once
+  OpenCode holds a DeepSeek key. A tool you already have accounts of is always offered.
 - Dependency updates (ureq 3.5, rusqlite 0.43, tauri 2.12.5 and others).
 
 ## [0.7.0] - 2026-11-29
