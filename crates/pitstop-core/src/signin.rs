@@ -886,6 +886,17 @@ impl Session {
         plain(&self.said())
     }
 
+    /// What the tool printed after the last code was sent, escapes removed:
+    /// its answer to that code, without the address and prompt before it.
+    pub fn output_since_code(&self) -> String {
+        match &self.run {
+            Run::Command { code_sent_at, .. } => {
+                plain(self.said().get(*code_sent_at..).unwrap_or(""))
+            }
+            Run::Editor { .. } | Run::Browser { .. } => String::new(),
+        }
+    }
+
     /// Type the code from the browser into the tool.
     pub fn send_code(&mut self, code: &str) -> Result<()> {
         let Run::Command {
