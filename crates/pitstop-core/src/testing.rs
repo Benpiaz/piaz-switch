@@ -1,7 +1,7 @@
 //! In-memory [`Host`] for tests. No real IO, no real keystore.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
@@ -10,6 +10,8 @@ use crate::host::Host;
 #[derive(Default)]
 pub struct FakeHost {
     files: RefCell<BTreeMap<PathBuf, Vec<u8>>>,
+    /// Directories made by [`FakeHost::put_dir`]; a file's folders exist too.
+    dirs: RefCell<BTreeSet<PathBuf>>,
     keychain: RefCell<BTreeMap<String, String>>,
     keystore: RefCell<BTreeMap<String, String>>,
     fail_writes: RefCell<BTreeMap<PathBuf, u32>>,
@@ -19,6 +21,8 @@ pub struct FakeHost {
     vscdbs: RefCell<BTreeMap<PathBuf, BTreeMap<String, String>>>,
     /// Editors open now.
     open_editors: RefCell<Vec<crate::ProviderId>>,
+    /// Every tool asked whether it is running, in order.
+    asked_running: RefCell<Vec<crate::ProviderId>>,
     /// Paths that differ only in case are one file, as on Windows and macOS.
     fold_case: bool,
 }
@@ -49,6 +53,12 @@ impl FakeHost {
         self.files.borrow_mut().insert(key, bytes.into());
     }
 
+    /// An empty directory at `path`.
+    pub fn put_dir(&self, path: impl Into<PathBuf>) {
+        let key = self.key(&path.into());
+        self.dirs.borrow_mut().insert(key);
+    }
+
     pub fn file(&self, path: &Path) -> Option<Vec<u8>> {
         self.files.borrow().get(&self.key(path)).cloned()
     }
@@ -74,6 +84,11 @@ impl FakeHost {
         if open {
             editors.push(provider);
         }
+    }
+
+    /// The tools asked about by [`Host::editor_running`], in order.
+    pub fn asked_running(&self) -> Vec<crate::ProviderId> {
+        self.asked_running.borrow().clone()
     }
 
     /// Everything an editor's database holds.
@@ -126,6 +141,7 @@ impl Host for FakeHost {
     }
 
     fn editor_running(&self, provider: crate::ProviderId) -> bool {
+        self.asked_running.borrow_mut().push(provider);
         self.open_editors.borrow().contains(&provider)
     }
 
@@ -172,6 +188,13 @@ impl Host for FakeHost {
             .filter(|p| p.parent() == Some(self.key(path).as_path()))
             .cloned()
             .collect())
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        let key = self.key(path);
+        let holds = |p: &PathBuf| p != &key && p.starts_with(&key);
+        self.dirs.borrow().iter().any(|d| d == &key || holds(d))
+            || self.files.borrow().keys().any(holds)
     }
 
     fn keychain_get(&self, service: &str) -> Result<Option<String>> {

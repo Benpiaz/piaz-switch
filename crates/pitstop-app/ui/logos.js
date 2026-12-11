@@ -19,6 +19,8 @@ const TOOL_LOGOS = {
   deepseek: "<svg viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"12\" cy=\"12\" r=\"11\" fill=\"#4D6BFE\"/><path d=\"M5.5 13c2.5 3.2 7.6 3.6 10.6.8 1.2-1.1 1.9-2.6 2.4-4.3-1.1.9-2.3 1.1-3.4.6C14 7.8 12.3 6.7 10 6.8c-.9 2.1-.4 3.6.8 4.5-2.1.5-3.7-.1-5.3 1.7z\" fill=\"#fff\"/><circle cx=\"14.6\" cy=\"9.6\" r=\".7\" fill=\"#4D6BFE\"/></svg>",
   grok: "<svg fill=\"currentColor\" viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\"><path fill-rule=\"evenodd\" d=\"M12 1a11 11 0 100 22 11 11 0 000-22zm4.6 5.4L8.4 17.6H6.5l8.2-11.2h1.9z\"/></svg>",
 };
+// Antigravity as T3 Code runs it is the same Antigravity.
+TOOL_LOGOS["antigravity-cli"] = TOOL_LOGOS.antigravity;
 
 /** The mark of tool `id`, 16px unless its holder's CSS says otherwise; a
  * plain dot for a tool without one. */

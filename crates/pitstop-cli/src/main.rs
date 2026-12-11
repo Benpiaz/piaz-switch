@@ -9,7 +9,7 @@ use pitstop_core::live::Live;
 use pitstop_core::usage::Http;
 use pitstop_core::{signin, Engine, Host, ProviderId, RealHost, State};
 
-/// Park and switch Claude Code, Codex, Cursor and Antigravity accounts without signing out.
+/// Park and switch Claude Code, Codex, Cursor, Antigravity IDE and Antigravity accounts without signing out.
 #[derive(Parser)]
 #[command(name = "piaz-switch", version, about)]
 struct Cli {
@@ -28,7 +28,8 @@ enum Command {
     Enroll {
         /// Account name (letters, digits, - and _)
         name: String,
-        /// claude-code, codex, cursor or antigravity
+        /// claude-code, codex, cursor, antigravity (Antigravity IDE),
+        /// antigravity-cli (Antigravity in T3 Code; also `agy`), deepseek or grok
         #[arg(short, long)]
         provider: String,
         /// Sign in to a new account through the tool's own sign-in, in a
@@ -45,7 +46,9 @@ enum Command {
     /// Switch the tool to a parked account.
     Use {
         name: String,
-        /// Disambiguate when the same name exists for several providers.
+        /// Disambiguate when the same name exists for several providers
+        /// (claude-code, codex, cursor, antigravity, antigravity-cli, deepseek
+        /// or grok).
         #[arg(short, long)]
         provider: Option<String>,
     },
@@ -98,11 +101,22 @@ fn parse_provider(s: Option<&str>) -> Result<Option<ProviderId>> {
     })
 }
 
+/// What to do during `enroll --sign-in`: agy prints Google's address and
+/// reads the code Google shows; the others open the browser themselves.
+fn sign_in_how(provider: ProviderId) -> &'static str {
+    match provider {
+        ProviderId::AntigravityCli => {
+            "Open the Google address agy prints, sign in as the account to add, then paste the code Google shows here and press Enter. A code it doesn't accept ends the sign-in; run this again."
+        }
+        _ => "Sign in as the account to add in the browser that opens.",
+    }
+}
+
 /// `live` is whose login each tool holds, where that could be read.
 fn print_list(state: &State, usage: &[AccountUsage], live: &[(ProviderId, Live)]) {
     if state.accounts.is_empty() {
         println!("No accounts enrolled yet. Park the login a tool is using with:");
-        println!("  piaz-switch enroll <name> --provider claude-code|codex|cursor|antigravity|deepseek|grok");
+        println!("  piaz-switch enroll <name> --provider claude-code|codex|cursor|antigravity|antigravity-cli|deepseek|grok");
         println!("or sign in to another account with --sign-in.");
         return;
     }
@@ -436,8 +450,9 @@ fn main() {
                 // Programs live under the real home, whatever --home says.
                 let home = dirs::home_dir().ok_or_else(|| anyhow::anyhow!("no home directory"))?;
                 println!(
-                    "Signing in to a new {} account. Sign in as the account to add in the browser that opens.",
-                    provider.display_name()
+                    "Signing in to a new {} account. {}",
+                    provider.display_name(),
+                    sign_in_how(provider)
                 );
                 let dir = signin::run_in_terminal(provider, &home)?;
                 let login = signin::take_login(engine.host(), provider, dir.path())?;
@@ -467,7 +482,7 @@ fn main() {
                 if let Some(app) = editor {
                     // Programs live under the real home, whatever --home says.
                     // No editor installed, nothing reads the login (the
-                    // Antigravity 2 app is not Antigravity's editor).
+                    // Antigravity 2 app is not Antigravity IDE).
                     let home =
                         dirs::home_dir().ok_or_else(|| anyhow::anyhow!("no home directory"))?;
                     if app.find(&home).is_none() {
@@ -526,6 +541,9 @@ fn main() {
                         match provider {
                             ProviderId::Codex => println!(
                                 "Note: a running Codex keeps the old account until restarted."
+                            ),
+                            ProviderId::AntigravityCli => println!(
+                                "Note: new T3 Code threads use this account; a thread already running may keep the old one until it is restarted."
                             ),
                             ProviderId::DeepSeek | ProviderId::Grok => println!(
                                 "Note: {} sessions already running keep the old account; new ones use this one.",
@@ -600,5 +618,49 @@ fn main() {
     if let Err(e) = result {
         eprintln!("error: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn enroll_and_use_take_antigravity_in_t3_code() {
+        for id in ["antigravity-cli", "agy"] {
+            let cli =
+                Cli::try_parse_from(["piaz-switch", "enroll", "work", "--provider", id]).unwrap();
+            let Some(Command::Enroll { provider, .. }) = cli.command else {
+                panic!("enroll");
+            };
+            assert_eq!(
+                ProviderId::parse(&provider).unwrap(),
+                ProviderId::AntigravityCli
+            );
+        }
+        let cli =
+            Cli::try_parse_from(["piaz-switch", "use", "work", "-p", "antigravity-cli"]).unwrap();
+        let Some(Command::Use { provider, .. }) = cli.command else {
+            panic!("use");
+        };
+        assert_eq!(
+            parse_provider(provider.as_deref()).unwrap(),
+            Some(ProviderId::AntigravityCli)
+        );
+    }
+
+    #[test]
+    fn the_help_names_antigravity_in_t3_code() {
+        let mut command = Cli::command();
+        let enroll = command.find_subcommand_mut("enroll").unwrap();
+        let help = enroll.render_long_help().to_string();
+        assert!(help.contains("antigravity-cli"), "{help}");
+    }
+
+    #[test]
+    fn signing_in_to_agy_says_to_paste_google_s_code() {
+        assert!(sign_in_how(ProviderId::AntigravityCli).contains("code Google shows"));
+        assert!(sign_in_how(ProviderId::ClaudeCode).contains("browser that opens"));
     }
 }

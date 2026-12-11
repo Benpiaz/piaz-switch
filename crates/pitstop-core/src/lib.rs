@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod agy_usage;
 pub mod claude_live;
 pub mod claude_settings;
 pub mod cursor_login;

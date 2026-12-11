@@ -6,8 +6,9 @@ use pitstop_core::activity::{self, verb, By, Entry};
 use pitstop_core::doctor::{self, Check, Level};
 use pitstop_core::engine::{RemoveOutcome, SwitchOutcome};
 use pitstop_core::live::Live;
+use pitstop_core::provider::antigravity_cli;
 use pitstop_core::usage::Http;
-use pitstop_core::{editor, signin, ProviderId};
+use pitstop_core::{editor, signin, Host, ProviderId};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt;
@@ -113,8 +114,8 @@ pub fn switch(
     let mut restarted = false;
     if let Some(editor) = editor::app(pid) {
         // No editor installed, nothing reads the login: say so before asking
-        // to close anything (the Antigravity 2 app is not Antigravity's
-        // editor, and keeps its login elsewhere).
+        // to close anything (the Antigravity 2 app is not Antigravity IDE,
+        // and keeps its login elsewhere).
         let Some(build) = editor.find(&app::real_home()) else {
             return Err(UiError {
                 code: "editorMissing",
@@ -183,7 +184,7 @@ pub fn switch(
         outcome
     };
     app::refresh(app);
-    let outcome = outcome.map_err(|e| UiError::from(&e))?;
+    let outcome = outcome.map_err(|e| switch_error(pid, &e, &app::host()))?;
     Ok(match outcome {
         SwitchOutcome::AlreadyActive => unchanged(false, None),
         SwitchOutcome::WouldReplace(login) => unchanged(true, login.label),
@@ -205,6 +206,23 @@ pub fn switch(
             }
         }
     })
+}
+
+/// A switch that failed, in the window's terms. Antigravity in T3 Code is
+/// refused where T3 Code never set it up (its profile folder is missing):
+/// that gets its own code, so the window can say what to do about it.
+fn switch_error(pid: ProviderId, e: &pitstop_core::Error, host: &dyn Host) -> UiError {
+    let t3_missing = pid == ProviderId::AntigravityCli
+        && matches!(e, pitstop_core::Error::InvalidData(_))
+        && !host.is_dir(&antigravity_cli::profile_dir(host));
+    if t3_missing {
+        return UiError {
+            code: "t3AntigravityMissing",
+            message: "Piaz Switch found no Antigravity from T3 Code on this computer. Open T3 Code and turn Antigravity on there, then switch again.".into(),
+            name: Some(pid.display_name().into()),
+        };
+    }
+    UiError::from(e)
 }
 
 /// [`switch`] asked for by the user, in the window or the tray menu: a
@@ -630,5 +648,59 @@ fn usage_checks(snapshot: &Snapshot, checks: &mut Vec<Check>) {
                 .map_or(checks.len(), |i| i + 1);
             checks.insert(after, check);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pitstop_core::testing::FakeHost;
+    use pitstop_core::Error;
+
+    fn refused() -> Error {
+        Error::InvalidData("Antigravity is not set up in T3 Code on this computer".into())
+    }
+
+    #[test]
+    fn a_switch_where_t3_code_never_set_antigravity_up_says_so() {
+        let host = FakeHost::new();
+        let error = switch_error(ProviderId::AntigravityCli, &refused(), &host);
+        assert_eq!(error.code, "t3AntigravityMissing");
+        assert_eq!(error.name.as_deref(), Some("Antigravity"));
+    }
+
+    /// The refusal as the core itself gives it, so a change to its kind there
+    /// shows here.
+    #[test]
+    fn the_cores_own_refusal_of_a_missing_profile_says_so() {
+        use pitstop_core::provider::provider_for;
+
+        let host = FakeHost::new();
+        let login = br#"{"token":{"refresh_token":"MADE-UP-REFRESH"},"id_token_email":"a.person@example.com"}"#;
+        let refusal = provider_for(ProviderId::AntigravityCli)
+            .write_active(&host, login)
+            .unwrap_err();
+        let error = switch_error(ProviderId::AntigravityCli, &refusal, &host);
+        assert_eq!(error.code, "t3AntigravityMissing");
+    }
+
+    #[test]
+    fn other_failures_keep_their_own_words() {
+        let host = FakeHost::new();
+        host.put_dir(antigravity_cli::profile_dir(&host));
+        // Set up, so the refusal is about something else.
+        let error = switch_error(ProviderId::AntigravityCli, &refused(), &host);
+        assert_eq!(error.code, "invalidData");
+        // Another tool's refusal is never taken for T3 Code's.
+        let empty = FakeHost::new();
+        assert_eq!(
+            switch_error(ProviderId::Codex, &refused(), &empty).code,
+            "invalidData"
+        );
+        let missing = Error::UnknownAccount("ben".into());
+        assert_eq!(
+            switch_error(ProviderId::AntigravityCli, &missing, &empty).code,
+            "unknownAccount"
+        );
     }
 }

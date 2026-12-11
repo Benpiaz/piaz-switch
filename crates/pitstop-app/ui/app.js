@@ -935,6 +935,14 @@ function warmOf(tool, account) {
   return row && row.on ? row : null;
 }
 
+/** The failed reads the window words itself, by the reason the read gave. */
+const USAGE_WHY = {
+  agyNotFound: "usageAgyNotFound",
+  agyTooOld: "usageAgyTooOld",
+  agyTooSlow: "usageAgyTooSlow",
+  agyUnknownLogin: "usageAgyUnknownLogin",
+};
+
 const WARM_TONES = {
   running: "ok",
   waiting: "warn",
@@ -962,10 +970,13 @@ function notesOf(tool, account) {
       ? t("usageRateLimited")
       : usage.offline
         ? t("usageOffline")
-        : t("usageFailed", { message: usage.message });
+        : usage.why
+          ? t(USAGE_WHY[usage.why] || "usageFailed", { message: usage.message })
+          : t("usageFailed", { message: usage.message });
     chips.push(h("span", { class: "chip warn", title: usage.message }, icon("warning"), h("span", { text })));
   }
-  if (usage && usage.status === "ok" && !shownWindows(usage).length && !usage.windows.some((w) => w.label === BALANCE)) chips.push(h("span", { class: "chip" }, h("span", { text: t("noLimits") })));
+  // Antigravity in T3 Code always reads some limit: an empty reading is no news, never "no limits".
+  if (usage && usage.status === "ok" && tool.id !== T3_AGY && !shownWindows(usage).length && !usage.windows.some((w) => w.label === BALANCE)) chips.push(h("span", { class: "chip" }, h("span", { text: t("noLimits") })));
   if (warm) {
     const tone = (warm.standing && WARM_TONES[warm.standing.state]) || "";
     chips.push(
@@ -1211,22 +1222,52 @@ function closeMenu() {
 
 // ---------- changes ----------
 
-/** Editors (Cursor, Antigravity) read a login only when they start. */
+/** Editors (Cursor, Antigravity IDE) read a login only when they start. */
 const EDITORS = ["cursor", "antigravity"];
 const isEditor = (id) => EDITORS.includes(id);
+
+/** Antigravity as T3 Code runs it (agy): a command line, not the editor. It
+ * prints Google's sign-in address rather than opening a browser, and reads
+ * the code Google shows; Piaz Switch opens the address once. */
+const T3_AGY = "antigravity-cli";
 
 /** The tools that sign in by themselves, and the program that does: Piaz
  * Switch names the login they are left with rather than signing in. */
 const SIGNS_IN_ITSELF = { deepseek: "OpenCode", grok: "Grok" };
 
-/** The tools the Add dialog offers: a tool that signs in by itself only
- * where it is there, since it can't be added any other way. */
+/** The tools the Add dialog offers: those that can be added on this
+ * computer. One with accounts always is (its section's Add, and signing in
+ * again, go through the dialog). Without accounts:
+ * - a tool that signs in by itself only where it is there, since it can't be
+ *   added any other way;
+ * - Antigravity IDE not once it is known to be missing (while the app is
+ *   still looking, `installed` is null and it stays);
+ * - DeepSeek only once OpenCode holds a key (`live.state` is not
+ *   "loggedOut", which is what model.rs's `LiveView::LoggedOut` sends):
+ *   without one there is nothing to name.
+ * Every other tool is offered, greyed with a footnote where it is missing. */
+function offeredToAdd(tool) {
+  if (tool.accounts.length) return true;
+  if (tool.installed === false && (SIGNS_IN_ITSELF[tool.id] || tool.id === "antigravity")) return false;
+  if (tool.id === "deepseek" && (!tool.live || tool.live.state === "loggedOut")) return false;
+  return true;
+}
+
 function addable(tools) {
-  return tools.filter((x) => !(SIGNS_IN_ITSELF[x.id] && x.installed === false && !x.accounts.length));
+  return tools.filter(offeredToAdd);
+}
+
+/** The tool the Add dialog starts on: `provider` where it is offered, else
+ * the first offered tool that is there, else Claude Code. */
+function addChoice(provider, tools) {
+  const offered = addable(tools);
+  if (provider && offered.some((x) => x.id === provider)) return provider;
+  const usable = offered.filter((x) => x.installed !== false || x.accounts.length);
+  return (usable[0] && usable[0].id) || "claude-code";
 }
 
 /** Why a switch failed. An editor that isn't there is named by its tool's
- *  name; for Antigravity the words say which editor Piaz Switch looks for. */
+ *  name; for Antigravity IDE the words say which editor Piaz Switch looks for. */
 function switchErrorText(error) {
   const missing = error && error.code === "editorMissing" && snap && snap.tools.find((x) => x.name === error.name);
   return errorText(missing && missing.id === "antigravity" ? { ...error, code: "editorMissingAntigravity" } : error);
@@ -1267,7 +1308,9 @@ function noticeSwitched(result) {
       ? t(result.restarted ? "editorReopened" : "editorNextOpen", { tool: toolName })
       : result.provider === "codex"
         ? t("codexRestart")
-        : SIGNS_IN_ITSELF[result.provider]
+        : result.provider === T3_AGY
+          ? t("t3ThreadsFollow")
+          : SIGNS_IN_ITSELF[result.provider]
           ? t("newSessionsFollow", { program: SIGNS_IN_ITSELF[result.provider] })
           : t("claudeFollows"),
   ];
@@ -1537,6 +1580,13 @@ function slideSegmented(root, before) {
 const DIALOGS = {
   signin() {
     const d = dialog;
+    // A tool no longer offered since the form opened (its key removed in
+    // OpenCode, say) gives way to one that is.
+    if (!d.again && d.phase === "form" && snap && !addable(snap.tools).some((x) => x.id === d.provider)) {
+      d.provider = addChoice(null, snap.tools);
+      d.error = null;
+      if (d.name === d.suggested) d.name = d.suggested = nextName(toolOf(d.provider));
+    }
     const tool = toolOf(d.provider);
     const toolName = tool ? tool.name : d.provider;
     if (d.phase === "running") {
@@ -1548,7 +1598,7 @@ const DIALOGS = {
                 type: "text",
                 "data-field": "code",
                 value: d.code || "",
-                placeholder: t("codePrompt"),
+                placeholder: t(d.provider === T3_AGY ? "codePromptAgy" : "codePrompt"),
                 spellcheck: "false",
                 autocomplete: "off",
                 oninput: (event) => {
@@ -1566,14 +1616,15 @@ const DIALOGS = {
             d.refused ? h("p", { class: "hint invalid", text: t("codeRefused", { tool: toolName }) }) : null,
           ]
         : null;
-      const how = { codex: "signingInCodex", cursor: "signingInCursor", antigravity: "signingInAntigravity" }[d.provider] || "signingInClaude";
-      const message = d.again && !isEditor(d.provider) ? t("signingInAgain", { email: d.email || d.name }) : t(how, { email: d.email || d.name });
+      const how = { codex: "signingInCodex", cursor: "signingInCursor", antigravity: "signingInAntigravity", [T3_AGY]: "signingInAgy" }[d.provider] || "signingInClaude";
+      const message =
+        d.again && !isEditor(d.provider) ? t(d.provider === T3_AGY ? "signingInAgainAgy" : "signingInAgain", { email: d.email || d.name }) : t(how, { email: d.email || d.name });
       return [
         sheetHead(t("signingInTitle", { tool: toolName }), message),
         h(
           "div",
           { class: "form" },
-          // Antigravity signs in in its own window: there is no page to open.
+          // Antigravity IDE signs in in its own window: there is no page to open.
           d.provider === "antigravity"
             ? null
             : field(
@@ -1627,8 +1678,8 @@ const DIALOGS = {
       sheetHead(
         d.again ? t("signInAgainTitle", { name: d.name }) : choice ? t("addTitle") : t("addTitleFor", { tool: toolName }),
         d.again
-          ? t(d.provider === "antigravity" ? "signInAgainAntigravity" : "signInAgainMessage", { email: d.email || d.name })
-          : t({ cursor: "addMessageCursor", antigravity: "addMessageAntigravity", deepseek: "addMessageDeepseek", grok: "addMessageGrok" }[d.provider] || "addMessage"),
+          ? t({ antigravity: "signInAgainAntigravity", [T3_AGY]: "signInAgainAgy" }[d.provider] || "signInAgainMessage", { email: d.email || d.name })
+          : t({ cursor: "addMessageCursor", antigravity: "addMessageAntigravity", [T3_AGY]: "addMessageAgy", deepseek: "addMessageDeepseek", grok: "addMessageGrok" }[d.provider] || "addMessage"),
       ),
       h(
         "div",
@@ -1652,10 +1703,20 @@ const DIALOGS = {
               !self && nameBroken ? nameHint(d) : null,
             ],
         missing.map((x) =>
-          // Antigravity counts only as its editor: say so, since the Antigravity 2 app may be there.
-          h("p", { class: "footnote", text: x.id === "antigravity" ? t("appMissingAntigravity") : isEditor(x.id) ? t("appMissing", { tool: x.name }) : t("toolMissing", { tool: x.name, program: x.id === "codex" ? "codex" : "claude" }) }),
+          // Antigravity IDE is never here: a missing one isn't offered at all.
+          h("p", {
+            class: "footnote",
+            text:
+              x.id === T3_AGY
+                ? t("toolMissingAgy")
+                : isEditor(x.id)
+                  ? t("appMissing", { tool: x.name })
+                  : t("toolMissing", { tool: x.name, program: x.id === "codex" ? "codex" : "claude" }),
+          }),
         ),
-        d.again || self ? null : h("p", { class: "footnote", text: isEditor(d.provider) ? t("addWarningEditor", { tool: toolName }) : t("addWarning") }),
+        d.again || self
+          ? null
+          : h("p", { class: "footnote", text: isEditor(d.provider) ? t("addWarningEditor", { tool: toolName }) : d.provider === T3_AGY ? t("addWarningEditor", { tool: "T3 Code" }) : t("addWarning") }),
       ),
       failureBox(d.again ? t("couldntSignIn", { name: d.name }) : t("couldntAdd", { name: d.name.trim() }), d.error),
       buttons(
@@ -1901,9 +1962,8 @@ const DIALOGS = {
 };
 
 function openAdd(provider) {
-  const tools = addable(snap ? snap.tools : []);
-  const usable = tools.filter((x) => x.installed !== false || x.accounts.length);
-  const chosen = provider || (usable[0] && usable[0].id) || "claude-code";
+  // Never open on a tool the dialog doesn't offer.
+  const chosen = addChoice(provider, snap ? snap.tools : []);
   const name = nextName(toolOf(chosen));
   openDialog({ type: "signin", again: false, provider: chosen, name, suggested: name, phase: "form", error: null });
 }
@@ -2617,6 +2677,8 @@ function checkText(check) {
   const title = known !== "check_" + k ? known : t(`check_${check.id}_failed`, p);
   const sub = t("checkHelp_" + k, p);
   let detail = sub !== "checkHelp_" + k ? sub : "";
+  // T3 Code keeps its own agy: installing one, or PATH, isn't the way.
+  if (check.group === T3_AGY && k === "program_notFound") detail = t("checkHelpAgyNotFound");
   if (!detail && check.level !== "ok") detail = t("checkCode", p);
   if (!detail && check.id === "program") detail = check.subject || "";
   if (!detail && check.id === "folder") detail = check.subject || "";

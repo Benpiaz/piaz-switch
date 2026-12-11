@@ -8,6 +8,7 @@
 
 use crate::i18n::Lang;
 use crate::model::{AccountView, LiveView, Snapshot, UsageView, WindowView};
+use pitstop_core::ProviderId;
 
 /// How much of the bar is lit: what the account in use has left of the limit
 /// the menu bar title shows.
@@ -33,18 +34,27 @@ pub struct Look {
     pub attention: bool,
 }
 
-/// The account the title and the bar follow: the first tool's account in use.
-fn shown_account(snapshot: &Snapshot) -> Option<&AccountView> {
+/// The account the title and the bar follow: the first tool's account in
+/// use, with its tool's id.
+fn shown_account(snapshot: &Snapshot) -> Option<(&'static str, &AccountView)> {
     snapshot
         .tools
         .iter()
-        .find_map(|t| t.accounts.iter().find(|a| a.in_use))
+        .find_map(|t| Some((t.id, t.accounts.iter().find(|a| a.in_use)?)))
 }
 
-/// The limits that speak for an account: those for all models, or every
-/// limit when it has only per-model ones. A per-model limit nobody used is
-/// left out, and so is a prepaid balance, which is money, not a share.
-fn general(windows: &[WindowView]) -> Vec<&WindowView> {
+/// Whether `label`, a limit of `tool`'s, is for one model only (Claude
+/// Code's `week Opus`). Antigravity in T3 Code has `week Gemini` and `week
+/// Claude & GPT` are each a whole pool's week, which speaks for the account.
+pub fn per_model(tool: &str, label: &str) -> bool {
+    tool != ProviderId::AntigravityCli.as_str() && label.starts_with("week ")
+}
+
+/// The limits that speak for an account of `tool`: those for all models, or
+/// every limit when it has only per-model ones. A per-model limit nobody
+/// used is left out, and so is a prepaid balance, which is money, not a
+/// share.
+fn general<'a>(tool: &str, windows: &'a [WindowView]) -> Vec<&'a WindowView> {
     let windows: Vec<&WindowView> = windows
         .iter()
         .filter(|w| !w.quiet && w.label != pitstop_core::usage::BALANCE)
@@ -52,7 +62,7 @@ fn general(windows: &[WindowView]) -> Vec<&WindowView> {
     let general: Vec<&WindowView> = windows
         .iter()
         .copied()
-        .filter(|w| !w.label.starts_with("week "))
+        .filter(|w| !per_model(tool, &w.label))
         .collect();
     if general.is_empty() {
         windows
@@ -61,10 +71,11 @@ fn general(windows: &[WindowView]) -> Vec<&WindowView> {
     }
 }
 
-/// The share used of `account`'s fullest limit, where it has a reading.
-pub fn fullest(account: &AccountView) -> Option<f64> {
+/// The share used of the fullest limit of `account`, one of `tool`'s,
+/// where it has a reading.
+pub fn fullest(tool: &str, account: &AccountView) -> Option<f64> {
     match &account.usage {
-        Some(UsageView::Ok { windows, .. }) => general(windows)
+        Some(UsageView::Ok { windows, .. }) => general(tool, windows)
             .into_iter()
             .map(|w| w.percent)
             .reduce(f64::max),
@@ -82,7 +93,7 @@ fn level_of(percent: Option<f64>) -> Level {
 }
 
 pub fn look(snapshot: &Snapshot) -> Look {
-    let level = level_of(shown_account(snapshot).and_then(fullest));
+    let level = level_of(shown_account(snapshot).and_then(|(tool, a)| fullest(tool, a)));
     let refused = snapshot
         .tools
         .iter()
@@ -132,7 +143,7 @@ pub fn tooltip(snapshot: &Snapshot, lang: Lang) -> String {
                 true => lang.balance_used_up().to_owned(),
             }),
             Some(UsageView::Ok { windows, .. }) => {
-                let parts: Vec<(String, f64)> = general(windows)
+                let parts: Vec<(String, f64)> = general(tool.id, windows)
                     .into_iter()
                     .map(|w| (lang.window(&w.label), w.percent))
                     .collect();
@@ -398,7 +409,7 @@ mod tests {
         assert_eq!(look(&s).level, Level::Full);
         let models = snapshot(vec![tool(
             "antigravity",
-            "Antigravity",
+            "Antigravity IDE",
             vec![account("g", true, ok(vec![window("week Gemini", 95.0)]))],
         )]);
         assert_eq!(look(&models).level, Level::Sliver);
