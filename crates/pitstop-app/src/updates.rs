@@ -6,9 +6,8 @@
 //! tauri.conf.json before it runs, so a file changed on the way, or swapped
 //! in the release, is refused.
 
-#[cfg(any(target_os = "macos", test))]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -87,6 +86,10 @@ struct Inner {
     /// didn't take once that run had gone. It isn't installed by itself
     /// again in this run: the user hears of it and installs it.
     unfinished: Option<String>,
+    /// Where the version found goes when it can't replace the copy that
+    /// runs: a Mac bundle in an Applications folder (see [`Place`]). The
+    /// updater was aimed there when it looked.
+    found_into: Option<PathBuf>,
 }
 
 /// Where this run's download of a new version stands.
@@ -323,12 +326,17 @@ pub struct UpdateView {
     pub available: Option<Offer>,
     pub checked_at: Option<i64>,
     pub installing: bool,
-    /// This copy can replace itself: installed by the setup on Windows, an
-    /// app bundle on macOS. A portable copy is replaced by hand.
+    /// This copy can install a new version: installed by the setup on
+    /// Windows, an app bundle on macOS (over itself, or in Applications: see
+    /// `install_to`). A portable copy is replaced by hand.
     pub can_install: bool,
     /// It can do so with nobody there: on macOS, a bundle the user can't
     /// write needs an administrator's password, so the user installs it.
     pub auto_capable: bool,
+    /// The folder a new version goes to when it can't replace this copy: a
+    /// Mac copy run from its disk image, or from where macOS runs an app
+    /// that wasn't moved to Applications. The user installs that one.
+    pub install_to: Option<String>,
     pub auto_check: bool,
     /// The `autoUpdate` setting.
     pub auto_install: bool,
@@ -386,8 +394,15 @@ fn inner(app: &AppHandle) -> MutexGuard<'_, Inner> {
 pub fn view(app: &AppHandle) -> UpdateView {
     let saved = settings::load(&app::host());
     let (can_install, auto_capable) = (can_install(), auto_capable());
+    let moves_to = moves_to();
     let mut inner = inner(app);
     inner.serial += 1;
+    // With a version on offer, where the updater was aimed when it found it.
+    let into = if inner.found.is_some() {
+        inner.found_into.clone()
+    } else {
+        moves_to
+    };
     let available = inner.found.as_ref().map(|u| Offer {
         version: u.version.clone(),
         notes: u.body.clone().filter(|n| !n.trim().is_empty()),
@@ -405,6 +420,7 @@ pub fn view(app: &AppHandle) -> UpdateView {
         installing: inner.installing,
         can_install,
         auto_capable,
+        install_to: into.as_deref().and_then(folder_named),
         auto_check: saved.check_updates,
         auto_install: saved.auto_update,
         stage,
@@ -427,25 +443,109 @@ fn changed(app: &AppHandle) {
     });
 }
 
-/// Whether this copy can put a new version in its own place.
+/// Whether this copy can install a new version: in its own place, or on
+/// macOS in an Applications folder (see [`Place`]).
 fn can_install() -> bool {
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    if cfg!(windows) {
+    #[cfg(windows)]
+    {
         // The setup leaves its uninstaller beside the app; the portable zip
         // has none.
-        exe.parent()
-            .is_some_and(|dir| dir.join("uninstall.exe").is_file())
-    } else if cfg!(target_os = "macos") {
-        // Not still on the disk image, nor run from a quarantine copy.
-        let path = exe.to_string_lossy();
-        path.contains(".app/Contents/MacOS/")
-            && !path.starts_with("/Volumes/")
-            && !path.contains("/AppTranslocation/")
-    } else {
+        std::env::current_exe().is_ok_and(|exe| {
+            exe.parent()
+                .is_some_and(|dir| dir.join("uninstall.exe").is_file())
+        })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        place().is_some()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
         false
     }
+}
+
+/// Where a new version goes on macOS.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Place {
+    /// Over the bundle that runs.
+    Here(PathBuf),
+    /// The bundle runs where it can't be replaced: from the disk image it
+    /// came on, or from the read-only copy macOS runs an app from when it
+    /// wasn't moved out of its download with Finder. The new version goes to
+    /// this bundle in an Applications folder instead, and starts from there.
+    Applications(PathBuf),
+}
+
+/// Where a new version of the app running from `exe` goes. A copy already in
+/// an Applications folder is the one updated; with none, the new version
+/// goes to the computer's Applications folder when the user can write it,
+/// and to their own otherwise.
+#[cfg(any(target_os = "macos", test))]
+fn place_for(
+    exe: &Path,
+    home: Option<&Path>,
+    exists: impl Fn(&Path) -> bool,
+    writable: impl Fn(&Path) -> bool,
+) -> Option<Place> {
+    let bundle = bundle_of(exe)?;
+    let path = bundle.to_string_lossy();
+    let translocated = path.contains("/AppTranslocation/");
+    // A disk image can't be written; a drive of the user's own can.
+    let on_image = path.starts_with("/Volumes/") && !bundle.parent().is_some_and(&writable);
+    if !translocated && !on_image {
+        return Some(Place::Here(bundle.to_path_buf()));
+    }
+    let name = bundle.file_name()?;
+    let computer = Path::new("/Applications").join(name);
+    let user = home.map(|home| home.join("Applications").join(name));
+    let into = if exists(&computer) {
+        computer
+    } else if let Some(user) = user.clone().filter(|user| exists(user)) {
+        user
+    } else if writable(Path::new("/Applications")) {
+        computer
+    } else {
+        user?
+    };
+    Some(Place::Applications(into))
+}
+
+#[cfg(target_os = "macos")]
+fn place() -> Option<Place> {
+    let exe = std::env::current_exe().ok()?;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    place_for(&exe, home.as_deref(), Path::exists, writable)
+}
+
+/// The bundle a new version goes to when it can't replace this copy.
+#[cfg(target_os = "macos")]
+fn moves_to() -> Option<PathBuf> {
+    match place()? {
+        Place::Applications(bundle) => Some(bundle),
+        Place::Here(_) => None,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn moves_to() -> Option<PathBuf> {
+    None
+}
+
+/// The folder holding `bundle`, as the window names it.
+fn folder_named(bundle: &Path) -> Option<String> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    folder_shown(bundle, home.as_deref())
+}
+
+/// The folder holding `bundle`: one in the home folder from `~`.
+fn folder_shown(bundle: &Path, home: Option<&Path>) -> Option<String> {
+    let folder = bundle.parent()?;
+    Some(match home.and_then(|home| folder.strip_prefix(home).ok()) {
+        Some(rest) => format!("~/{}", rest.to_string_lossy()),
+        None => folder.to_string_lossy().into_owned(),
+    })
 }
 
 /// Whether this copy can install a new version with nobody there. On macOS
@@ -462,14 +562,15 @@ fn unattended(can_install: bool, macos: bool, bundle_writable: bool) -> bool {
 }
 
 /// Whether the user can write the running app bundle and the folder it is
-/// in. Only macOS swaps a bundle.
+/// in. Only macOS swaps a bundle. One whose new version goes to Applications
+/// is installed by the user, once.
 fn bundle_writable() -> bool {
     #[cfg(target_os = "macos")]
     {
-        std::env::current_exe().is_ok_and(|exe| {
-            bundle_of(&exe)
-                .is_some_and(|bundle| writable(bundle) && bundle.parent().is_some_and(writable))
-        })
+        matches!(
+            place(),
+            Some(Place::Here(bundle)) if writable(&bundle) && bundle.parent().is_some_and(writable)
+        )
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -506,9 +607,14 @@ fn writable(path: &Path) -> bool {
 /// One the user asked for counts as seen.
 async fn find(app: &AppHandle, by_user: bool) -> Result<Option<String>, UiError> {
     inner(app).tried_at = Some(app::now());
-    let found = app
-        .updater_builder()
-        .timeout(CHECK_TIMEOUT)
+    let into = moves_to();
+    let mut builder = app.updater_builder().timeout(CHECK_TIMEOUT);
+    if let Some(bundle) = &into {
+        // The updater replaces the bundle above the program's folder.
+        builder =
+            builder.executable_path(bundle.join("Contents").join("MacOS").join("pitstop-app"));
+    }
+    let found = builder
         .build()
         .map_err(|e| UiError::new("updateCheck", e.to_string()))?
         .check()
@@ -523,6 +629,7 @@ async fn find(app: &AppHandle, by_user: bool) -> Result<Option<String>, UiError>
         let mut inner = inner(app);
         inner.checked_at = Some(app::now());
         inner.found = found;
+        inner.found_into = into;
         settle(&mut inner.download, version.as_deref());
         if by_user && version.is_some() {
             inner.seen.clone_from(&version);
@@ -770,7 +877,7 @@ fn bytes_for(app: &AppHandle, update: &Update) -> Result<Arc<Vec<u8>>, UiError> 
 /// the install waits for it to end.
 fn install_by_itself(app: &AppHandle, version: &str) {
     let state = app.state::<AppState>();
-    let (installed, bytes) = {
+    let (installed, bytes, into) = {
         // A switch under way ends first, and none starts until the app goes.
         let _op = state.ops.lock();
         // That can take a while: everything the install was decided on is
@@ -779,7 +886,7 @@ fn install_by_itself(app: &AppHandle, version: &str) {
         let idle = idle(app);
         let auto_update = settings::load(&app::host()).auto_update;
         let auto_capable = auto_capable();
-        let (update, bytes) = {
+        let (update, bytes, into) = {
             let mut inner = inner(app);
             let go = still_installs(Recheck {
                 version,
@@ -803,13 +910,14 @@ fn install_by_itself(app: &AppHandle, version: &str) {
             };
             let (update, bytes) = (update.clone(), Arc::clone(bytes));
             inner.installing = true;
-            (update, bytes)
+            (update, bytes, inner.found_into.clone())
         };
         changed(app);
-        (put_in_place(&update, &bytes, Marker::Hide), bytes)
+        let installed = put_in_place(&update, &bytes, Marker::Hide, into.as_deref());
+        (installed, bytes, into)
     };
     let error = match installed {
-        Ok(()) => app.restart(),
+        Ok(()) => start_again(app, into.as_deref()),
         Err(error) => error,
     };
     {
@@ -837,11 +945,28 @@ enum Marker {
     Hide,
 }
 
-/// Put `bytes` in place. The caller holds `ops`, so no switch is left half
-/// done. The marker goes first, for the new version to read, and goes again
-/// if the install fails. On Windows the setup takes over and this process
-/// ends here; elsewhere this returns, and the caller starts the app again.
-fn put_in_place(update: &Update, bytes: &[u8], marker: Marker) -> Result<(), UiError> {
+/// Put `bytes` in place: over the copy that runs, or in the bundle `into`
+/// the updater was aimed at. The caller holds `ops`, so no switch is left
+/// half done. The marker goes first, for the new version to read, and goes
+/// again if the install fails. On Windows the setup takes over and this
+/// process ends here; elsewhere this returns, and the caller starts the app
+/// again.
+fn put_in_place(
+    update: &Update,
+    bytes: &[u8],
+    marker: Marker,
+    into: Option<&Path>,
+) -> Result<(), UiError> {
+    let failed = |error: String| UiError::new("updateInstall", error);
+    // No copy there yet: an empty bundle for the updater to swap the new
+    // one with.
+    let made = match into {
+        Some(bundle) if !bundle.exists() => {
+            std::fs::create_dir_all(bundle).map_err(|e| failed(e.to_string()))?;
+            Some(bundle)
+        }
+        _ => None,
+    };
     let host = app::host();
     let (path, content) = match marker {
         Marker::Show => (marker_path(&host, SHOW_AFTER_UPDATE), String::new()),
@@ -854,8 +979,40 @@ fn put_in_place(update: &Update, bytes: &[u8], marker: Marker) -> Result<(), UiE
     let installed = update.install(bytes);
     if installed.is_err() {
         let _ = host.remove_file(&path);
+        // Only while it is still empty.
+        if let Some(bundle) = made {
+            let _ = std::fs::remove_dir(bundle);
+        }
     }
-    installed.map_err(|e| UiError::new("updateInstall", e.to_string()))
+    installed.map_err(|e| failed(e.to_string()))
+}
+
+/// Start the new version and end this one. A new version put in another
+/// bundle starts from there once this process has gone, so it isn't taken
+/// for a second copy and turned away.
+fn start_again(app: &AppHandle, into: Option<&Path>) -> ! {
+    let Some(bundle) = into else { app.restart() };
+    let mut waiting = Command::new("/bin/sh");
+    waiting
+        .arg("-c")
+        .arg(r#"while kill -0 "$0" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open -n "$1""#)
+        .arg(std::process::id().to_string())
+        .arg(bundle)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // A group of its own, so nothing aimed at this app's group ends it.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut waiting, 0);
+    if waiting.spawn().is_err() {
+        // This copy at least comes back.
+        app.restart()
+    }
+    app.exit(0);
+    // The app ends from its event loop.
+    loop {
+        std::thread::park();
+    }
 }
 
 /// Say once per version that one is out; a click opens the update dialog.
@@ -964,7 +1121,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), UiError> {
     tauri::async_runtime::spawn_blocking(|| crate::telemetry::feature("update.install"))
         .await
         .ok();
-    let update = {
+    let (update, into) = {
         let mut inner = inner(&app);
         if inner.installing {
             return Err(UiError::new(
@@ -979,7 +1136,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), UiError> {
         inner.installing = true;
         // In front of the user: no notification says it is out.
         inner.seen = Some(update.version.clone());
-        update
+        (update, inner.found_into.clone())
     };
     changed(&app);
     let handle = app.clone();
@@ -994,10 +1151,10 @@ pub async fn install_update(app: AppHandle) -> Result<(), UiError> {
         let installed = {
             let state = handle.state::<AppState>();
             let _op = state.ops.lock();
-            put_in_place(&update, &bytes, Marker::Show)
+            put_in_place(&update, &bytes, Marker::Show, into.as_deref())
         };
         match installed {
-            Ok(()) => handle.restart(),
+            Ok(()) => start_again(&handle, into.as_deref()),
             Err(error) => error,
         }
     })
@@ -1463,6 +1620,125 @@ mod tests {
             Some(Path::new("/Applications/Piaz Switch.app"))
         );
         assert_eq!(bundle_of(Path::new("/usr/local/bin/pitstop-app")), None);
+    }
+
+    /// Where a new version goes, with `there` the paths that exist and
+    /// `open` those the user can write.
+    fn place_with(exe: &str, there: &[&str], open: &[&str]) -> Option<Place> {
+        let has = |list: &[&str], path: &Path| list.iter().any(|p| Path::new(p) == path);
+        place_for(
+            Path::new(exe),
+            Some(Path::new("/Users/ben")),
+            |p| has(there, p),
+            |p| has(open, p),
+        )
+    }
+
+    fn into(path: &str) -> Option<Place> {
+        Some(Place::Applications(PathBuf::from(path)))
+    }
+
+    const TRANSLOCATED: &str =
+        "/private/var/folders/x1/abc/T/AppTranslocation/1F2E/d/Piaz Switch.app/Contents/MacOS/pitstop-app";
+    const ON_IMAGE: &str = "/Volumes/Piaz Switch/Piaz Switch.app/Contents/MacOS/pitstop-app";
+
+    #[test]
+    fn a_copy_in_its_own_place_is_replaced_where_it_is() {
+        assert_eq!(
+            place_with(
+                "/Applications/Piaz Switch.app/Contents/MacOS/pitstop-app",
+                &[],
+                &[]
+            ),
+            Some(Place::Here(PathBuf::from("/Applications/Piaz Switch.app")))
+        );
+        // A drive of the user's own, not a disk image.
+        assert_eq!(
+            place_with(
+                "/Volumes/Work/Apps/Piaz Switch.app/Contents/MacOS/pitstop-app",
+                &[],
+                &["/Volumes/Work/Apps"]
+            ),
+            Some(Place::Here(PathBuf::from(
+                "/Volumes/Work/Apps/Piaz Switch.app"
+            )))
+        );
+        assert_eq!(place_with("/usr/local/bin/pitstop-app", &[], &[]), None);
+    }
+
+    #[test]
+    fn a_copy_run_from_its_disk_image_or_never_moved_goes_to_applications() {
+        for exe in [ON_IMAGE, TRANSLOCATED] {
+            assert_eq!(
+                place_with(exe, &[], &["/Applications"]),
+                into("/Applications/Piaz Switch.app"),
+                "{exe}: the computer's Applications folder"
+            );
+            assert_eq!(
+                place_with(exe, &[], &[]),
+                into("/Users/ben/Applications/Piaz Switch.app"),
+                "{exe}: the user's own, when they can't write the computer's"
+            );
+        }
+    }
+
+    #[test]
+    fn a_copy_already_in_applications_is_the_one_updated() {
+        assert_eq!(
+            place_with(
+                TRANSLOCATED,
+                &["/Applications/Piaz Switch.app"],
+                &["/Applications"]
+            ),
+            into("/Applications/Piaz Switch.app")
+        );
+        // Even one only an administrator can change: macOS asks for the
+        // password.
+        assert_eq!(
+            place_with(ON_IMAGE, &["/Applications/Piaz Switch.app"], &[]),
+            into("/Applications/Piaz Switch.app")
+        );
+        assert_eq!(
+            place_with(
+                ON_IMAGE,
+                &["/Users/ben/Applications/Piaz Switch.app"],
+                &["/Applications"]
+            ),
+            into("/Users/ben/Applications/Piaz Switch.app")
+        );
+    }
+
+    #[test]
+    fn the_computers_copy_comes_first_and_with_no_place_the_user_downloads() {
+        assert_eq!(
+            place_with(
+                TRANSLOCATED,
+                &[
+                    "/Applications/Piaz Switch.app",
+                    "/Users/ben/Applications/Piaz Switch.app"
+                ],
+                &[]
+            ),
+            into("/Applications/Piaz Switch.app")
+        );
+        // No home folder, and the computer's Applications folder is locked.
+        assert_eq!(
+            place_for(Path::new(ON_IMAGE), None, |_| false, |_| false),
+            None
+        );
+    }
+
+    #[test]
+    fn the_folder_shown_is_named_from_home_when_it_is_there() {
+        let home = Some(Path::new("/Users/ben"));
+        assert_eq!(
+            folder_shown(Path::new("/Applications/Piaz Switch.app"), home).as_deref(),
+            Some("/Applications")
+        );
+        assert_eq!(
+            folder_shown(Path::new("/Users/ben/Applications/Piaz Switch.app"), home).as_deref(),
+            Some("~/Applications")
+        );
     }
 
     #[cfg(target_os = "macos")]

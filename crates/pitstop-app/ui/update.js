@@ -166,6 +166,7 @@ function updateBanner() {
     // download hasn't started yet.
     title = t("updateTitle", { version });
     lines = v.stage === "failed" ? [youHave, t("updateBannerFailed")] : [youHave];
+    if (v.installTo) lines.push(t("updateBannerMove", { folder: v.installTo }));
     action = { title: t("updateButton"), run: openUpdate };
   }
   return noticeRow({
@@ -230,7 +231,13 @@ function updateGroup() {
     "update-auto-install",
   );
   autoInstall.disabled = !v.autoCapable;
-  const autoInstallHelp = !v.canInstall ? t("updateAutoInstallPortable") : !v.autoCapable ? t("updateAutoInstallAdmin") : t("updateAutoInstallHelp");
+  const autoInstallHelp = !v.canInstall
+    ? t("updateAutoInstallPortable")
+    : v.installTo
+      ? t("updateAutoInstallMove", { folder: v.installTo })
+      : !v.autoCapable
+        ? t("updateAutoInstallAdmin")
+        : t("updateAutoInstallHelp");
   return h(
     "section",
     { class: "group" },
@@ -320,6 +327,8 @@ DIALOGS.update = function () {
   const failure = d.error || (!d.retried && v.stage === "failed" ? v.failure : null);
   return [
     sheetHead(t("updateTitle", { version: found.version }), t(message, { current: v.current }), { tone: "accent", icon: "download" }),
+    // A Mac copy that can't replace itself installs in Applications.
+    v.canInstall && v.installTo ? h("p", { class: "hint", text: t("updateMoveNote", { folder: v.installTo }) }) : null,
     found.notes ? h("div", { class: "update-notes", tabindex: "0", "aria-label": t("updateNotes") }, plainNotes(found.notes)) : null,
     progress,
     failureBox(t("updateFailed"), failure),

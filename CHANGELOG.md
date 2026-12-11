@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+- On a Mac, a copy run straight from its disk image, or one macOS runs from a
+  temporary place because it wasn't dragged to Applications in Finder, now installs a
+  new version when you click **Install and Restart**, instead of sending you to the
+  download page. The new version goes to the Applications folder (your own, if you
+  can't change the computer's) and opens from there; the update window says where.
+  From then on, updates install themselves.
+
 ## [0.8.0] - 2026-12-11
 
 ### Added
