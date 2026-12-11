@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/pitstop-core", "crates/pitstop-cli", "crates/pitstop-app"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 license = "LicenseRef-Piaz-Switch-1.0"
 repository = "https://github.com/Benpiaz/piaz-switch"
