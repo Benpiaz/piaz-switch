@@ -166,6 +166,20 @@ pub fn agent_plist(program: &Path) -> String {
     )
 }
 
+/// The program a LaunchAgent runs: the first of its `ProgramArguments`. Reads
+/// ours and the one that opens the app at login, not any plist there is.
+pub fn agent_program(plist: &str) -> Option<PathBuf> {
+    let (_, arguments) = plist.split_once("<key>ProgramArguments</key>")?;
+    let (_, first) = arguments.split_once("<string>")?;
+    let (program, _) = first.split_once("</string>")?;
+    let program = program
+        .replace("&quot;", "\"")
+        .replace("&gt;", ">")
+        .replace("&lt;", "<")
+        .replace("&amp;", "&");
+    (!program.is_empty()).then(|| PathBuf::from(program))
+}
+
 pub fn launchctl_bootstrap(uid: &str, plist: &Path) -> Vec<String> {
     vec![
         "bootstrap".into(),
@@ -260,7 +274,16 @@ pub fn install(home: &Path, program: &Path) -> Result<()> {
             path: plist.clone(),
             source,
         })?;
-        return run("launchctl", &launchctl_bootstrap(&uid, &plist));
+        // The one just taken away may still be going, and launchd refuses
+        // the new one until it has.
+        let load = launchctl_bootstrap(&uid, &plist);
+        for _ in 0..10 {
+            if run("launchctl", &load).is_ok() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        return run("launchctl", &load);
     }
     #[allow(unreachable_code)]
     {
@@ -442,6 +465,37 @@ mod tests {
             launchctl_bootout("501"),
             ["bootout".to_string(), format!("gui/501/{AGENT_LABEL}")]
         );
+    }
+
+    #[test]
+    fn the_program_of_a_launch_agent_is_read_back() {
+        for path in [
+            "/Applications/Piaz Switch.app/Contents/MacOS/pitstop-app",
+            "/a&b<c>\"d",
+        ] {
+            assert_eq!(
+                agent_program(&agent_plist(Path::new(path))).as_deref(),
+                Some(Path::new(path))
+            );
+        }
+        // As the autostart plugin writes the one that opens the app at login.
+        let login = "<dict>\n  <key>Label</key>\n  <string>Piaz Switch</string>\n  \
+            <key>AssociatedBundleIdentifiers</key>\n  <array></array>\n  \
+            <key>ProgramArguments</key>\n  <array><string>/Volumes/Piaz Switch/Piaz Switch.app/Contents/MacOS/pitstop-app</string><string>--hidden</string></array>\n  \
+            <key>RunAtLoad</key>\n  <true/>\n  </dict>";
+        assert_eq!(
+            agent_program(login).as_deref(),
+            Some(Path::new(
+                "/Volumes/Piaz Switch/Piaz Switch.app/Contents/MacOS/pitstop-app"
+            ))
+        );
+        for other in [
+            "",
+            "<key>Label</key><string>x</string>",
+            "<key>ProgramArguments</key><array/>",
+        ] {
+            assert_eq!(agent_program(other), None, "{other}");
+        }
     }
 
     #[test]

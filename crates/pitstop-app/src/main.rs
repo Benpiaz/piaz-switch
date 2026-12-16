@@ -11,6 +11,8 @@ mod i18n;
 mod jumplist;
 mod links;
 mod model;
+#[cfg(target_os = "macos")]
+mod moved;
 mod notified;
 mod renew;
 mod settings;
@@ -133,6 +135,8 @@ fn main() {
             // An install by itself whose setup didn't take is left to the
             // user in this run, rather than ending it the same way again.
             updates::start(&handle, unfinished);
+            #[cfg(target_os = "macos")]
+            moved::start(&handle);
             telemetry::start(&handle);
             if !hidden {
                 app::show_window(&handle);

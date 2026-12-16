@@ -459,6 +459,9 @@ pub async fn set_theme(app: AppHandle, theme: Option<String>) -> Answer<()> {
 #[tauri::command]
 pub async fn set_autostart(app: AppHandle, on: bool) -> Answer<()> {
     blocking(move || {
+        if on {
+            crate::updates::must_last()?;
+        }
         let autolaunch = app.autolaunch();
         let changed = if on {
             autolaunch.enable()

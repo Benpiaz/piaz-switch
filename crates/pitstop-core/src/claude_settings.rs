@@ -62,6 +62,25 @@ pub fn command_for(program: &Path) -> String {
     format!("\"{quoted}\" {SUBCOMMAND}")
 }
 
+/// The program a line of ours runs: [`command_for`] read back. None when the
+/// command isn't exactly as Piaz Switch writes it: someone may have put a
+/// line of their own before ours.
+pub fn program_of(command: &str) -> Option<PathBuf> {
+    let quoted = command
+        .trim()
+        .strip_suffix(SUBCOMMAND)?
+        .trim_end()
+        .strip_prefix('"')?
+        .strip_suffix('"')?;
+    let mut program = String::new();
+    let mut chars = quoted.chars();
+    while let Some(c) = chars.next() {
+        program.push(if c == '\\' { chars.next()? } else { c });
+    }
+    let program = PathBuf::from(program);
+    (program.file_name().is_some() && command_for(&program) == command.trim()).then_some(program)
+}
+
 /// Whether `command` is a status line Piaz Switch added: its own program
 /// running [`SUBCOMMAND`], wherever the program was then.
 pub fn is_ours(command: &str) -> bool {
@@ -222,6 +241,35 @@ mod tests {
         assert!(with_status_line(Some(broken), OURS).is_err());
         assert!(without_status_line(Some(broken)).is_err());
         assert_eq!(status_line(Some(b"[1,2]")), StatusLine::Unreadable);
+    }
+
+    #[test]
+    fn the_program_of_our_line_is_read_back() {
+        for path in [
+            "/Applications/Piaz Switch.app/Contents/MacOS/pitstop-app",
+            "/Volumes/a \"b\" $c `d`/pitstop-app",
+        ] {
+            assert_eq!(
+                program_of(&command_for(Path::new(path))).as_deref(),
+                Some(Path::new(path))
+            );
+        }
+        // Written by hand, or not a line of ours.
+        assert_eq!(program_of("/old/piaz-switch statusline"), None);
+        assert_eq!(program_of("\"\" statusline"), None);
+        assert_eq!(program_of("\"/x/pitstop-app\" renew"), None);
+        // Put together with a line of the user's own, or with a variable in
+        // it: theirs to keep.
+        for theirs in [
+            r#""$HOME/.claude/line.sh"; "/x/pitstop-app" statusline"#,
+            r#""/Users/ben/line.sh" && "/x/pitstop-app" statusline"#,
+            r#""/Users/ben/wrap.sh" "/x/pitstop-app" statusline"#,
+            r#""$HOME/Applications/Piaz Switch.app/Contents/MacOS/pitstop-app" statusline"#,
+            r#""`which pitstop-app`" statusline"#,
+        ] {
+            assert!(is_ours(theirs), "{theirs}");
+            assert_eq!(program_of(theirs), None, "{theirs}");
+        }
     }
 
     #[test]

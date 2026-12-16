@@ -218,6 +218,9 @@ pub async fn command_line_status() -> Result<CommandLine, UiError> {
 #[tauri::command]
 pub async fn set_status_line(on: bool) -> Result<CommandLine, UiError> {
     blocking(move || {
+        if on {
+            crate::updates::must_last()?;
+        }
         let host = app::host();
         let changed = if on {
             claude_settings::add(&host, &claude_settings::command_for(&program()?))
@@ -237,6 +240,9 @@ pub async fn set_status_line(on: bool) -> Result<CommandLine, UiError> {
 #[tauri::command]
 pub async fn set_keep_fresh(on: bool) -> Result<CommandLine, UiError> {
     blocking(move || {
+        if on {
+            crate::updates::must_last()?;
+        }
         let home = app::real_home();
         let changed = if on {
             schedule::install(&home, &program()?)

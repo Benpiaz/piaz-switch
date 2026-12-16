@@ -478,6 +478,64 @@ enum Place {
     Applications(PathBuf),
 }
 
+/// The app's bundle, as the release names it.
+#[cfg(any(target_os = "macos", test))]
+const BUNDLE: &str = "Piaz Switch.app";
+
+/// Whether `bundle` is only there for now: on a mounted disk image, or where
+/// macOS runs an app from that wasn't moved out of its download with Finder.
+#[cfg(any(target_os = "macos", test))]
+fn in_passing(bundle: &Path, writable: impl Fn(&Path) -> bool) -> bool {
+    let path = bundle.to_string_lossy();
+    // A disk image can't be written; a drive of the user's own can.
+    path.contains("/AppTranslocation/")
+        || (path.starts_with("/Volumes/") && !bundle.parent().is_some_and(writable))
+}
+
+/// Whether `program`, kept somewhere to be run later, won't be there then:
+/// it is gone already, or goes with the disk image it is on.
+#[cfg(any(target_os = "macos", test))]
+fn outlived(
+    program: &Path,
+    exists: impl Fn(&Path) -> bool,
+    writable: impl Fn(&Path) -> bool,
+) -> bool {
+    !exists(program) || bundle_of(program).is_some_and(|bundle| in_passing(bundle, writable))
+}
+
+/// This program, when it runs from a bundle in its own place.
+#[cfg(target_os = "macos")]
+pub fn settled_program() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    matches!(place()?, Place::Here(_)).then_some(exe)
+}
+
+/// Whether `program`, kept somewhere to be run later, is a copy of the app
+/// that won't be there then. A path from another system, in settings shared
+/// between computers, isn't this Mac's to judge, and neither is one that
+/// can't be looked at.
+#[cfg(target_os = "macos")]
+pub fn is_outlived(program: &Path) -> bool {
+    program.is_absolute() && outlived(program, |p| p.try_exists().unwrap_or(true), writable)
+}
+
+/// Refuse to have this copy run later when it won't be there then: the user
+/// moves it to Applications first.
+pub fn must_last() -> Result<(), UiError> {
+    #[cfg(target_os = "macos")]
+    {
+        let passing = std::env::current_exe()
+            .is_ok_and(|exe| bundle_of(&exe).is_some_and(|bundle| in_passing(bundle, writable)));
+        if passing {
+            return Err(UiError::new(
+                "moveFirst",
+                "This copy runs from its disk image or download, so it won't be there later. Drag Piaz Switch to Applications, open it from there, and turn this on.",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Where a new version of the app running from `exe` goes. A copy already in
 /// an Applications folder is the one updated; with none, the new version
 /// goes to the computer's Applications folder when the user can write it,
@@ -490,16 +548,13 @@ fn place_for(
     writable: impl Fn(&Path) -> bool,
 ) -> Option<Place> {
     let bundle = bundle_of(exe)?;
-    let path = bundle.to_string_lossy();
-    let translocated = path.contains("/AppTranslocation/");
-    // A disk image can't be written; a drive of the user's own can.
-    let on_image = path.starts_with("/Volumes/") && !bundle.parent().is_some_and(&writable);
-    if !translocated && !on_image {
+    if !in_passing(bundle, &writable) {
         return Some(Place::Here(bundle.to_path_buf()));
     }
-    let name = bundle.file_name()?;
-    let computer = Path::new("/Applications").join(name);
-    let user = home.map(|home| home.join("Applications").join(name));
+    // The app's own name, not this copy's: Finder calls a second download
+    // "Piaz Switch 2", which would go in beside the first.
+    let computer = Path::new("/Applications").join(BUNDLE);
+    let user = home.map(|home| home.join("Applications").join(BUNDLE));
     let into = if exists(&computer) {
         computer
     } else if let Some(user) = user.clone().filter(|user| exists(user)) {
@@ -979,7 +1034,9 @@ fn put_in_place(
     let installed = update.install(bytes);
     if installed.is_err() {
         let _ = host.remove_file(&path);
-        // Only while it is still empty.
+        // Only while it is still empty. Should the updater have moved it away
+        // and failed to put it back, it keeps it as a "(previous version)",
+        // which is empty too.
         if let Some(bundle) = made {
             let _ = std::fs::remove_dir(bundle);
         }
@@ -1726,6 +1783,53 @@ mod tests {
             place_for(Path::new(ON_IMAGE), None, |_| false, |_| false),
             None
         );
+    }
+
+    #[test]
+    fn a_renamed_copy_updates_the_app_under_its_own_name() {
+        assert_eq!(
+            place_with(
+                "/private/var/folders/x1/T/AppTranslocation/1F2E/d/Piaz Switch 2.app/Contents/MacOS/pitstop-app",
+                &["/Applications/Piaz Switch.app"],
+                &["/Applications"]
+            ),
+            into("/Applications/Piaz Switch.app")
+        );
+        // In a place of its own the user's name for it stays.
+        assert_eq!(
+            place_with(
+                "/Applications/Switch.app/Contents/MacOS/pitstop-app",
+                &[],
+                &[]
+            ),
+            Some(Place::Here(PathBuf::from("/Applications/Switch.app")))
+        );
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(
+            BUNDLE,
+            format!("{}.app", config["productName"].as_str().unwrap())
+        );
+    }
+
+    #[test]
+    fn a_program_gone_or_on_a_disk_image_is_outlived() {
+        let check = |program: &str, there: bool, open: &str| {
+            outlived(Path::new(program), |_| there, |p| p == Path::new(open))
+        };
+        let settled = "/Applications/Piaz Switch.app/Contents/MacOS/pitstop-app";
+        assert!(!check(settled, true, "/Applications"));
+        assert!(!check(settled, true, ""), "in an administrator's folder");
+        assert!(check(settled, false, "/Applications"), "gone");
+        assert!(check(ON_IMAGE, false, ""), "the image is ejected");
+        assert!(check(ON_IMAGE, true, ""), "the image is still mounted");
+        assert!(check(TRANSLOCATED, true, ""));
+        let drive = "/Volumes/Work/Apps/Piaz Switch.app/Contents/MacOS/pitstop-app";
+        assert!(
+            !check(drive, true, "/Volumes/Work/Apps"),
+            "the user's drive"
+        );
+        assert!(!check("/usr/local/bin/piaz-switch", true, ""), "no bundle");
     }
 
     #[test]

@@ -9,6 +9,11 @@
   download page. The new version goes to the Applications folder (your own, if you
   can't change the computer's) and opens from there; the update window says where.
   From then on, updates install themselves.
+- On a Mac, opening at login, the daily renewal of parked logins and Claude Code's
+  status line kept pointing at the disk image when they were turned on in a copy run
+  from it, and stopped once it was ejected. Open the app from Applications once and
+  they point at it from then on. A copy run from the disk image now asks you to move
+  it to Applications before any of them is turned on.
 
 ## [0.8.0] - 2026-12-11
 
