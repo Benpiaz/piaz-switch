@@ -29,16 +29,6 @@ const RED: &str = "\x1b[31m";
 const GREEN: &str = "\x1b[32m";
 const PLAIN: &str = "\x1b[39m";
 
-/// The share of a limit used as it stands at `now`: one past its reset has
-/// started afresh.
-fn used(w: &WindowCache, now: i64) -> f64 {
-    if w.resets_at.is_some_and(|at| at <= now) {
-        0.0
-    } else {
-        w.percent
-    }
-}
-
 /// Which side of an even pace a limit is on: `Some(true)` ahead of it (used
 /// faster), `Some(false)` behind, none when even or unknown.
 fn ahead(w: &WindowCache, now: i64) -> Option<bool> {
@@ -58,10 +48,12 @@ fn limit(w: &WindowCache, now: i64, marked: bool) -> String {
         Some(false) => format!("{GREEN}▼{PLAIN}"),
         None => String::new(),
     };
-    format!("{:.0}%{mark}", used(w, now))
+    format!("{:.0}%{mark}", w.used_at(now))
 }
 
-fn account(a: &AccountCache, stale: bool, now: i64) -> String {
+/// `a`'s name and limits; `read_at` is when the cache's newest reading came,
+/// for an account with no time of its own.
+fn account(a: &AccountCache, read_at: Option<i64>, now: i64) -> String {
     let name = if a.in_use {
         format!("{BOLD}{}{NORMAL}", a.name)
     } else {
@@ -70,6 +62,10 @@ fn account(a: &AccountCache, stale: bool, now: i64) -> String {
     if a.status != status::OK {
         return format!("{name}?");
     }
+    let stale = a
+        .read_at
+        .or(read_at)
+        .is_none_or(|at| now - at > STALE_AFTER);
     let unsure = if stale { "?" } else { "" };
     let find = |label: &str| a.windows.iter().find(|w| w.label == label);
     let limits: Vec<String> = [find("5h"), find("week")]
@@ -93,12 +89,11 @@ pub fn line(cache: Option<&Cache>, now: i64) -> String {
         Some(tool) if !tool.accounts.is_empty() => &tool.accounts,
         _ => return "piaz-switch: no Claude Code account".into(),
     };
-    let stale = cache.read_at.is_none_or(|at| now - at > STALE_AFTER);
     accounts
         .iter()
         .filter(|a| a.in_use)
         .chain(accounts.iter().filter(|a| !a.in_use))
-        .map(|a| account(a, stale, now))
+        .map(|a| account(a, cache.read_at, now))
         .collect::<Vec<_>>()
         .join("  ")
 }
@@ -160,6 +155,8 @@ mod tests {
             plan: None,
             status: status::OK.into(),
             windows,
+            read_at: None,
+            turned_away: None,
         }
     }
 
@@ -237,6 +234,30 @@ mod tests {
             ],
         );
         assert_eq!(plain(&line(Some(&cache), NOW)), "ben1? 0%  ben2? 30%");
+    }
+
+    #[test]
+    fn each_accounts_own_reading_says_whether_it_is_old() {
+        let read = |name: &str, read_ago: Option<i64>| AccountCache {
+            read_at: read_ago.map(|ago| NOW - ago),
+            ..account(name, false, vec![window("5h", 30.0, None, 5 * H)])
+        };
+        // ben1 was turned away for a while: its numbers are the old ones,
+        // and the others were read a minute ago all the same.
+        let accounts = vec![
+            read("ben1", Some(STALE_AFTER + 1)),
+            read("ben2", Some(STALE_AFTER)),
+            // as a version before 0.9.0 left it: the read's time stands for it
+            read("ben3", None),
+        ];
+        assert_eq!(
+            plain(&line(Some(&cache(60, accounts.clone())), NOW)),
+            "ben1? 30%  ben2 30%  ben3 30%"
+        );
+        assert_eq!(
+            plain(&line(Some(&cache(STALE_AFTER + 1, accounts)), NOW)),
+            "ben1? 30%  ben2 30%  ben3? 30%"
+        );
     }
 
     #[test]

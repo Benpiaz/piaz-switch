@@ -257,18 +257,13 @@ function ago(at) {
   return days === 1 ? t("agoDay") : t("agoDays", { n: days });
 }
 
-function clockTime(at) {
-  return new Date(at * 1000).toLocaleTimeString(LANG === "vi" ? "vi-VN" : "en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+/** A note of reading.js in words. */
+function noteText(note) {
+  return t(note.key, note.vars);
 }
 
 function updatedText() {
-  if (!snap) return "";
-  if (snap.reading) return t("reading");
-  if (snap.updatedAt) return t("updated", { time: clockTime(snap.updatedAt) });
-  return t("notReadYet");
+  return snap ? noteText(headerNote(snap, nowSecs())) : "";
 }
 
 /** Where an even use of a limit would be by now, and which side of it the
@@ -462,7 +457,7 @@ function renderHead() {
   document.getElementById("title").textContent = accounts ? t("accounts") : t("settings");
   const status = document.getElementById("status");
   if (accounts && snap) {
-    status.replaceChildren(...[snap.reading ? h("span", { class: "status-dot", "aria-hidden": "true" }) : null, h("span", { text: updatedText() })].filter(Boolean));
+    status.replaceChildren(...[snap.reading ? h("span", { class: "status-dot", "aria-hidden": "true" }) : null, h("span", { class: "status-text", text: updatedText(), title: updatedText() })].filter(Boolean));
   } else {
     status.replaceChildren();
   }
@@ -478,7 +473,7 @@ function renderHead() {
       title: t("refreshHelp"),
       "aria-label": t("refresh"),
       disabled: !snap || snap.reading,
-      onclick: () => invoke("refresh", { usage: true }),
+      onclick: () => invoke("refresh", { usage: "hand" }),
     },
     icon("refresh"),
   );
@@ -567,7 +562,7 @@ function renderAccounts(moves) {
       tone: "error",
       title: t("readFailed"),
       detail: errorText(snap.error),
-      action: button(t("tryAgain"), () => invoke("refresh", { usage: true })),
+      action: button(t("tryAgain"), () => invoke("refresh", { usage: "hand" })),
     });
   }
 
@@ -634,14 +629,19 @@ function groupAdd(tool) {
   return keyed(add, `add:${tool.id}`);
 }
 
+/** The class of an account's row, here and in the Usage pane's Limits: the one
+ * in use, one to sign in to again, one whose numbers are old. */
+function rowClass(account, needsSignIn) {
+  return "row" + (account.inUse ? " in-use" : "") + (needsSignIn ? " attention" : "") + (readingIsOld(account, nowSecs()) ? " old" : "");
+}
+
 function accountRow(tool, account, moves) {
   const key = rowKey(tool.id, account.name);
-  const usage = account.usage;
-  const needsSignIn = usage && usage.status === "unauthorized";
+  const needsSignIn = account.usage && account.usage.status === "unauthorized";
   return h(
     "div",
     {
-      class: "row" + (account.inUse ? " in-use" : "") + (needsSignIn ? " attention" : "") + (selected === key ? " selected" : ""),
+      class: rowClass(account, needsSignIn) + (selected === key ? " selected" : ""),
       tabindex: "0",
       "data-key": key,
       onclick: () => select(key),
@@ -728,14 +728,8 @@ function metersOf(tool, account, moves) {
   if (prepaid) balanceLine(grid, usage.balance, prepaid.percent >= 100);
   for (const w of windows) {
     // Past its reset a limit has started afresh, before the next read says so.
-    const fresh = Boolean(w.resetsAt && w.resetsAt <= now);
-    const resets = fresh
-      ? t("justReset")
-      : w.resetsAt && w.resetsAt > now
-        ? t("resetsIn", { d: duration(w.resetsAt - now) })
-        : w.idle
-          ? t("notStarted")
-          : "";
+    const fresh = resetNote(w, account.readAt, now);
+    const resets = fresh ? noteText(fresh) : w.resetsAt ? t("resetsIn", { d: duration(w.resetsAt - now) }) : w.idle ? t("notStarted") : "";
     meterLine(grid, moves, {
       id: `${rowKey(tool.id, account.name)}|${w.label}`,
       label: windowName(w.label),
@@ -811,13 +805,13 @@ function poolRow(tool, moves) {
     let expected = 0;
     let weight = 0;
     let paced = 0;
-    let reset = false;
+    let lastReset = null; // the newest one past: when, and what its account says of it
     let nextReset = null;
     for (const [a, w] of found) {
       const share = planWeight(a.plan);
       weight += share;
-      const fresh = Boolean(w.resetsAt && w.resetsAt <= now);
-      reset ||= fresh;
+      const fresh = resetNote(w, a.readAt, now);
+      if (fresh && (!lastReset || w.resetsAt > lastReset.at)) lastReset = { at: w.resetsAt, note: fresh };
       // Past 100% an account holds no more than all of its own limit.
       used += share * (fresh ? 0 : Math.min(100, w.percent));
       // A limit that just reset, or has not started, is at the start of an even pace.
@@ -826,7 +820,7 @@ function poolRow(tool, moves) {
         paced++;
         expected += share * pace.expected;
       }
-      if (w.resetsAt && w.resetsAt > now && (nextReset === null || w.resetsAt < nextReset)) nextReset = w.resetsAt;
+      if (w.resetsAt && !fresh && (nextReset === null || w.resetsAt < nextReset)) nextReset = w.resetsAt;
     }
     used /= weight;
     let pace = null;
@@ -836,14 +830,14 @@ function poolRow(tool, moves) {
       pace = { expected, diff, standing: Math.abs(diff) <= 3 ? "even" : diff > 0 ? "over" : "under" };
     }
     const n = found.length;
-    const idle = !nextReset && !reset && found.every(([, w]) => w.idle);
+    const idle = !nextReset && !lastReset && found.every(([, w]) => w.idle);
     meterLine(grid, moves, {
       // `*` can't be in an account's name, so this never meets a row's id.
       id: `${tool.id}|*pool|${label}`,
       label: windowName(label),
       used,
       pace,
-      resets: nextReset ? t("poolResets", { d: duration(nextReset - now) }) : reset ? t("justReset") : idle ? t("notStarted") : "",
+      resets: nextReset ? t("poolResets", { d: duration(nextReset - now) }) : lastReset ? noteText(lastReset.note) : idle ? t("notStarted") : "",
       resetsHelp: idle ? t("notStartedHelp") : undefined,
       help: n < count ? t("poolHelpSome", { n, total: count }) : t("poolHelp", { n }),
     });
@@ -856,9 +850,10 @@ function poolRow(tool, moves) {
   const left = tool.accounts.filter((a) => !accounts.includes(a)).map((a) => a.name);
   const total = tool.accounts.length;
   const countText = left.length ? t("poolCountOf", { n: count, total }) : t("poolCount", { n: count });
+  const old = accounts.every((a) => readingIsOld(a, now));
   return h(
     "div",
-    { class: "row pool", role: "group", "aria-label": `${t("poolTitle")} · ${countText}` },
+    { class: "row pool" + (old ? " old" : ""), role: "group", "aria-label": `${t("poolTitle")} · ${countText}` },
     h("div", { class: "avatar", "aria-hidden": "true" }, icon("layers")),
     h(
       "div",
@@ -935,14 +930,6 @@ function warmOf(tool, account) {
   return row && row.on ? row : null;
 }
 
-/** The failed reads the window words itself, by the reason the read gave. */
-const USAGE_WHY = {
-  agyNotFound: "usageAgyNotFound",
-  agyTooOld: "usageAgyTooOld",
-  agyTooSlow: "usageAgyTooSlow",
-  agyUnknownLogin: "usageAgyUnknownLogin",
-};
-
 const WARM_TONES = {
   running: "ok",
   waiting: "warn",
@@ -952,8 +939,9 @@ const WARM_TONES = {
   limitUsedUp: "warn",
 };
 
-/** One line of chips under a row: what stops its usage being read, its
- * warm-up, and how long it has been parked. */
+/** One line of chips under a row: what stops its usage being read, or when
+ * the numbers left standing are from, its warm-up, and how long it has been
+ * parked. */
 function notesOf(tool, account) {
   const chips = [];
   const usage = account.usage;
@@ -964,17 +952,8 @@ function notesOf(tool, account) {
     chips.push(h("span", { class: "chip" }, icon("clock"), h("span", { text })));
   }
   if (usage && usage.status === "unauthorized") chips.push(h("span", { class: "chip warn" }, icon("warning"), h("span", { text: t("unauthorized") })));
-  if (usage && usage.status === "failed") {
-    // The usage service turning reads away for a while is not a fault: say so plainly.
-    const text = usage.rateLimited
-      ? t("usageRateLimited")
-      : usage.offline
-        ? t("usageOffline")
-        : usage.why
-          ? t(USAGE_WHY[usage.why] || "usageFailed", { message: usage.message })
-          : t("usageFailed", { message: usage.message });
-    chips.push(h("span", { class: "chip warn", title: usage.message }, icon("warning"), h("span", { text })));
-  }
+  const note = readingNote(account, tool.id, nowSecs());
+  if (note) chips.push(h("span", { class: "chip" + (note.tone ? ` ${note.tone}` : ""), title: note.title }, icon(note.tone ? "warning" : "clock"), h("span", { text: noteText(note) })));
   // Antigravity in T3 Code always reads some limit: an empty reading is no news, never "no limits".
   if (usage && usage.status === "ok" && tool.id !== T3_AGY && !shownWindows(usage).length && !usage.windows.some((w) => w.label === BALANCE)) chips.push(h("span", { class: "chip" }, h("span", { text: t("noLimits") })));
   if (warm) {
@@ -2579,13 +2558,11 @@ function toolName(id) {
 
 /** A day heading for the log: Today, Yesterday, or the date. */
 function dayOf(at) {
-  const day = new Date(at * 1000);
-  const today = new Date();
-  const start = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((start(today) - start(day)) / 86400000);
+  const days = daysBefore(at, nowSecs());
   if (days === 0) return t("today");
   if (days === 1) return t("yesterday");
-  return day.toLocaleDateString(LANG === "vi" ? "vi-VN" : "en-GB", { weekday: "short", day: "numeric", month: "short", year: day.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+  const day = new Date(at * 1000);
+  return day.toLocaleDateString(LANG === "vi" ? "vi-VN" : "en-GB", { weekday: "short", day: "numeric", month: "short", year: day.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 }
 
 /** What a logged change did, as a sentence. */
@@ -2696,7 +2673,7 @@ function checkFix(check) {
     return button(t("signInAgainShort"), () => openSignInAgain(tool, account));
   }
   if (check.id === "login" && check.finding === "unmanaged" && tool) return button(t("nameIt"), () => openName(tool.id));
-  if (check.id === "usage") return button(t("refresh"), () => invoke("refresh", { usage: true }).then(() => setTimeout(loadDiagnostics, 1500)));
+  if (check.id === "usage") return button(t("refresh"), () => invoke("refresh", { usage: "hand" }).then(() => setTimeout(loadDiagnostics, 1500)));
   return null;
 }
 
@@ -2789,7 +2766,7 @@ document.addEventListener("keydown", (event) => {
     if (pane === "usage") refreshUsage();
     else if (pane === "activity") loadActivity();
     else if (pane === "diagnostics") loadDiagnostics();
-    else invoke("refresh", { usage: true });
+    else invoke("refresh", { usage: "hand" });
   } else if (mod && key === "n") {
     event.preventDefault();
     if (!dialog) openAdd();
@@ -2811,17 +2788,9 @@ document.addEventListener("contextmenu", (event) => {
   if (!event.target.closest("input, textarea")) event.preventDefault();
 });
 
-// Coming back to the window rereads usage when the last reading is over a
-// minute old, and only the accounts otherwise. At most once a minute: while
-// reads are turned away the reading shown stays old, and asking on every
-// focus would only get more of them turned away.
-let focusReadAt = 0;
-window.addEventListener("focus", () => {
-  const stale = !snap || !snap.updatedAt || nowSecs() - snap.updatedAt > 60;
-  const usage = stale && nowSecs() - focusReadAt > 60;
-  if (usage) focusReadAt = nowSecs();
-  invoke("refresh", { usage });
-});
+// Coming back to the window looks at the accounts again; the app decides whose
+// usage is old enough to ask for.
+window.addEventListener("focus", () => invoke("refresh", { usage: "look" }));
 window.addEventListener("blur", () => {
   closeMenu();
   hideEmails();

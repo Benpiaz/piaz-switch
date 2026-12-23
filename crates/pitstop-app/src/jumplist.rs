@@ -372,6 +372,9 @@ mod tests {
             in_use: false,
             parked_at: None,
             usage: None,
+            read_at: None,
+            late: None,
+            next_read_at: None,
         }
     }
 

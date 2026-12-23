@@ -1,12 +1,15 @@
+use std::fmt::Display;
 use std::path::PathBuf;
 
 use anyhow::Result;
+use chrono::{DateTime, TimeZone};
 use clap::{Parser, Subcommand};
 use pitstop_core::activity::{self, verb, By, Entry};
 use pitstop_core::doctor::{self, Level};
 use pitstop_core::engine::{AccountUsage, RemoveOutcome, SwitchOutcome};
 use pitstop_core::live::Live;
-use pitstop_core::usage::Http;
+use pitstop_core::usage::{Http, Usage, UsageReport, Window, BALANCE, NETWORK};
+use pitstop_core::usage_cache::{self, status, AccountCache, Cache};
 use pitstop_core::{signin, Engine, Host, ProviderId, RealHost, State};
 
 /// Park and switch Claude Code, Codex, Cursor, Antigravity IDE and Antigravity accounts without signing out.
@@ -112,8 +115,85 @@ fn sign_in_how(provider: ProviderId) -> &'static str {
     }
 }
 
-/// `live` is whose login each tool holds, where that could be read.
-fn print_list(state: &State, usage: &[AccountUsage], live: &[(ProviderId, Live)]) {
+/// What `list` says of one account's usage: `read`, as it was just answered,
+/// or, where the read was turned away or failed, the numbers the app last had
+/// of it, with when they are from and why there are no newer ones. `kept` is
+/// the account as the app keeps it, and `newest` when the newest of all it
+/// keeps was read, for an account with no time of its own.
+fn usage_line<Tz: TimeZone>(
+    read: &UsageReport,
+    kept: Option<&AccountCache>,
+    newest: Option<i64>,
+    now: &DateTime<Tz>,
+) -> String
+where
+    Tz::Offset: Display,
+{
+    let just_read = read.summary(now.timestamp());
+    let why = match read {
+        UsageReport::RateLimited { .. } => "usage reads are turned away for now".to_owned(),
+        UsageReport::Failed(why) if why.starts_with(NETWORK) => {
+            "the service can't be reached for now".to_owned()
+        }
+        UsageReport::Failed(why) => format!("can't be read for now ({why})"),
+        // A reading, or news of the login: nothing older stands in for it.
+        UsageReport::Ok(_) | UsageReport::Expired | UsageReport::Unauthorized => return just_read,
+    };
+    let last = kept.and_then(|account| {
+        let numbers = numbers_kept(account, now.timestamp())?;
+        let read_at = time_of(account.read_at.or(newest)?, now)?;
+        Some(format!("{numbers} — as of {read_at}, {why}"))
+    });
+    last.unwrap_or(just_read)
+}
+
+/// The limits the app keeps for `account`, as they stand at `now`; none when
+/// its last read left none to show.
+fn numbers_kept(account: &AccountCache, now: i64) -> Option<String> {
+    if account.status != status::OK {
+        return None;
+    }
+    let windows: Vec<Window> = account
+        .windows
+        .iter()
+        // Kept without its amount, a balance would read as used up.
+        .filter(|w| w.label != BALANCE)
+        .map(|w| Window {
+            label: w.label.clone(),
+            percent: w.used_at(now),
+            resets_at: w.resets_at,
+            length_secs: w.length_secs,
+            quiet: false,
+            idle: w.idle,
+        })
+        .collect();
+    let usage = Usage {
+        windows,
+        ..Usage::default()
+    };
+    (!usage.windows.is_empty()).then(|| usage.summary(now))
+}
+
+/// The time `at` (epoch seconds) reads on the clock `now` was taken from,
+/// with its date unless that is today's.
+fn time_of<Tz: TimeZone>(at: i64, now: &DateTime<Tz>) -> Option<String>
+where
+    Tz::Offset: Display,
+{
+    let at = DateTime::from_timestamp(at, 0)?.with_timezone(&now.timezone());
+    let today = at.date_naive() == now.date_naive();
+    let shape = if today { "%H:%M" } else { "%Y-%m-%d %H:%M" };
+    Some(at.format(shape).to_string())
+}
+
+/// `live` is whose login each tool holds, where that could be read, and
+/// `kept` the usage the app last showed, for the accounts `usage` failed for.
+fn print_list(
+    state: &State,
+    usage: &[AccountUsage],
+    live: &[(ProviderId, Live)],
+    kept: Option<&Cache>,
+) {
     if state.accounts.is_empty() {
         println!("No accounts enrolled yet. Park the login a tool is using with:");
         println!("  piaz-switch enroll <name> --provider claude-code|codex|cursor|antigravity|antigravity-cli|deepseek|grok");
@@ -153,7 +233,12 @@ fn print_list(state: &State, usage: &[AccountUsage], live: &[(ProviderId, Live)]
                 .iter()
                 .find(|u| u.provider == provider && u.name == account.name)
             {
-                println!("      {}", u.report.summary(now_epoch()));
+                let kept_of = kept
+                    .and_then(|k| k.tool(provider.as_str()))
+                    .and_then(|t| t.accounts.iter().find(|a| a.name == account.name));
+                let newest = kept.and_then(|k| k.read_at);
+                let line = usage_line(&u.report, kept_of, newest, &chrono::Local::now());
+                println!("      {line}");
             }
         }
         if let Some(Live::Unmanaged {
@@ -412,7 +497,8 @@ fn main() {
                     .into_iter()
                     .filter_map(|p| Some((p, engine.live(p).ok()?)))
                     .collect();
-                print_list(&engine.state()?, &usage, &live);
+                let kept = usage_cache::load(&host);
+                print_list(&engine.state()?, &usage, &live, kept.as_ref());
             }
             Command::Enroll {
                 name,
@@ -625,6 +711,7 @@ fn main() {
 mod tests {
     use super::*;
     use clap::CommandFactory;
+    use pitstop_core::usage_cache::WindowCache;
 
     #[test]
     fn enroll_and_use_take_antigravity_in_t3_code() {
@@ -648,6 +735,151 @@ mod tests {
             parse_provider(provider.as_deref()).unwrap(),
             Some(ProviderId::AntigravityCli)
         );
+    }
+
+    // ---- list: the app's last numbers, where a read came to nothing
+
+    /// 14:30 on 23 December 2026, in Hanoi.
+    fn now() -> DateTime<chrono::FixedOffset> {
+        chrono::FixedOffset::east_opt(7 * 3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, 12, 23, 14, 30, 0)
+            .unwrap()
+    }
+
+    /// Two hours and ten minutes before [`now`]: 12:20 the same day.
+    fn earlier() -> i64 {
+        now().timestamp() - 7_800
+    }
+
+    fn window(label: &str, percent: f64, resets_in: i64) -> WindowCache {
+        WindowCache {
+            label: label.into(),
+            percent,
+            resets_at: Some(now().timestamp() + resets_in),
+            ..WindowCache::default()
+        }
+    }
+
+    /// An account as the app keeps it, read at 12:20.
+    fn kept(windows: Vec<WindowCache>) -> AccountCache {
+        AccountCache {
+            name: "ben".into(),
+            status: status::OK.into(),
+            windows,
+            read_at: Some(earlier()),
+            ..AccountCache::default()
+        }
+    }
+
+    fn two_limits() -> AccountCache {
+        kept(vec![
+            window("5h", 32.0, 7_800),
+            window("week", 42.0, 4 * 86_400 + 3 * 3_600),
+        ])
+    }
+
+    const TURNED_AWAY: UsageReport = UsageReport::RateLimited {
+        retry_after: Some(120),
+    };
+
+    #[test]
+    fn an_account_turned_away_shows_the_apps_last_numbers_with_when_and_why() {
+        assert_eq!(
+            usage_line(&TURNED_AWAY, Some(&two_limits()), None, &now()),
+            "5h 32% (2h10m) · week 42% (4d3h) — as of 12:20, usage reads are turned away for now"
+        );
+    }
+
+    #[test]
+    fn an_account_not_reached_or_not_read_says_which() {
+        let line = |why: &str| {
+            let failed = UsageReport::Failed(why.into());
+            usage_line(&failed, Some(&two_limits()), None, &now())
+        };
+        assert_eq!(
+            line("network: timeout: global"),
+            "5h 32% (2h10m) · week 42% (4d3h) — as of 12:20, the service can't be reached for now"
+        );
+        assert_eq!(
+            line("Anthropic answered 500"),
+            "5h 32% (2h10m) · week 42% (4d3h) — as of 12:20, can't be read for now (Anthropic answered 500)"
+        );
+    }
+
+    #[test]
+    fn numbers_of_another_day_carry_the_date_and_a_limit_past_its_reset_is_unused() {
+        let mut yesterday = kept(vec![window("5h", 88.0, -60), window("week", 42.0, 3_600)]);
+        yesterday.read_at = Some(now().timestamp() - 14 * 3_600 - 2_400);
+        assert_eq!(
+            usage_line(&TURNED_AWAY, Some(&yesterday), None, &now()),
+            "5h 0% · week 42% (1h00m) — as of 2026-12-22 23:50, usage reads are turned away for now"
+        );
+        // the day turns over at midnight here, not in Greenwich, where 06:00
+        // in Hanoi is still the 22nd
+        let mut this_morning = yesterday;
+        this_morning.read_at = Some(now().timestamp() - 8 * 3_600 - 1_800);
+        let line = usage_line(&TURNED_AWAY, Some(&this_morning), None, &now());
+        assert!(line.contains("as of 06:00,"), "{line}");
+    }
+
+    #[test]
+    fn an_account_with_no_time_of_its_own_goes_by_the_newest_reading() {
+        // as a version before 0.9.0 left it
+        let old = AccountCache {
+            read_at: None,
+            ..two_limits()
+        };
+        let line = usage_line(&TURNED_AWAY, Some(&old), Some(earlier()), &now());
+        assert!(line.contains("as of 12:20,"), "{line}");
+        // and with no time at all, numbers nobody can date are not shown
+        assert_eq!(
+            usage_line(&TURNED_AWAY, Some(&old), None, &now()),
+            "usage unavailable: rate limited, try again later"
+        );
+    }
+
+    #[test]
+    fn a_reading_just_made_and_news_of_the_login_are_never_covered_by_older_numbers() {
+        let read = UsageReport::Ok(Usage {
+            windows: vec![Window {
+                label: "5h".into(),
+                percent: 3.0,
+                resets_at: None,
+                length_secs: None,
+                quiet: false,
+                idle: false,
+            }],
+            ..Usage::default()
+        });
+        for (report, line) in [
+            (read, "5h 3%"),
+            (
+                UsageReport::Expired,
+                "token expired — switch to it to refresh",
+            ),
+            (
+                UsageReport::Unauthorized,
+                "login no longer accepted — sign in again",
+            ),
+        ] {
+            assert_eq!(usage_line(&report, Some(&two_limits()), None, &now()), line);
+        }
+    }
+
+    #[test]
+    fn with_no_numbers_kept_the_failure_is_all_there_is_to_say() {
+        let mut refused = two_limits();
+        refused.status = status::REFUSED.into();
+        // the app keeps no amount beside a balance: only that some was left
+        let prepaid = kept(vec![window("balance", 0.0, 0)]);
+        for nothing in [None, Some(refused), Some(kept(Vec::new())), Some(prepaid)] {
+            assert_eq!(
+                usage_line(&TURNED_AWAY, nothing.as_ref(), Some(earlier()), &now()),
+                "usage unavailable: rate limited, try again later",
+                "{nothing:?}"
+            );
+        }
     }
 
     #[test]

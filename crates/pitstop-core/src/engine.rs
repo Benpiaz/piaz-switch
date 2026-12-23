@@ -1,5 +1,9 @@
 //! Enroll / switch / remove flows on top of Host + Provider + Vault + State.
 
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::sync::Mutex;
+use std::time::Duration;
+
 use crate::error::{Error, Result};
 use crate::host::Host;
 use crate::live::{self, Live};
@@ -561,103 +565,130 @@ impl<H: Host> Engine<H> {
         })
     }
 
-    /// Best-effort usage for every account of both tools. The account that
-    /// owns a tool's live login is read with the live token, since its parked
-    /// copy may be stale; every other account with its vault copy. Requests
-    /// run in parallel, but no more than [`crate::agy_usage::AT_ONCE`] agy
-    /// at once (the real [`usage::Http`] waits its turn for each). A parked
-    /// Claude Code token is first asked whose it
-    /// is, once each time it changes: one found to be another account's is
+    /// Best-effort usage for every account of every tool, all of them
+    /// together and in the accounts' own order: [`Engine::usage_each`] with
+    /// everyone wanted, waited out.
+    pub fn usage(&self, api: &dyn UsageApi) -> Result<Vec<AccountUsage>> {
+        let state = State::load(&self.host)?;
+        let read = Mutex::new(Vec::new());
+        self.read_each(&state, api, &|_, _| true, &|usage, _| {
+            read.lock().unwrap_or_else(|e| e.into_inner()).push(usage);
+        });
+        let mut read = read.into_inner().unwrap_or_else(|e| e.into_inner());
+        read.sort_by_key(|u: &AccountUsage| {
+            state
+                .accounts
+                .iter()
+                .position(|a| a.provider == u.provider && a.name == u.name)
+        });
+        Ok(read)
+    }
+
+    /// Best-effort usage, each account's handed to `arrived` as soon as it is
+    /// known. The account that owns a tool's live login is read with the live
+    /// token, since its parked copy may be stale; every other account with
+    /// its vault copy.
+    ///
+    /// `wanted` picks the accounts worth a request; it is put only where the
+    /// login allows one, and may be put twice about the same account. What
+    /// is known without asking anybody (a lapsed token, a login signed out or
+    /// one that can't be opened, the quota Antigravity IDE keeps) comes
+    /// either way, with `arrived`'s `asked` false. An account neither wanted
+    /// nor known is not mentioned.
+    ///
+    /// Requests run at the same time, each handing its answer over from a
+    /// thread of its own, so a slow one holds nobody up; those to one service
+    /// start [`UsageApi::gap`] apart, and no more than
+    /// [`crate::agy_usage::AT_ONCE`] agy run at once (the real
+    /// [`usage::Http`] waits its turn for each). This returns once all have
+    /// answered.
+    ///
+    /// A parked Claude Code token is first asked whose it is, once each time
+    /// it changes: one found to be another account's is
     /// [`UsageReport::Unauthorized`], so it asks for a new sign-in and never
     /// shows someone else's numbers. Reading changes no login or account
     /// (only the checks of whose Claude Code's tokens are); see
     /// [`Engine::record_plans`].
-    pub fn usage(&self, api: &dyn UsageApi) -> Result<Vec<AccountUsage>> {
-        let state = State::load(&self.host)?;
-        // Whose token Claude Code holds decides whose numbers it reads.
-        if state
-            .accounts
-            .iter()
-            .any(|a| a.provider == ProviderId::ClaudeCode)
-        {
-            self.check_live(api);
-        }
+    pub fn usage_each(
+        &self,
+        api: &dyn UsageApi,
+        wanted: &dyn Fn(ProviderId, &str) -> bool,
+        arrived: &(dyn Fn(AccountUsage, bool) + Sync),
+    ) -> Result<()> {
+        self.read_each(&State::load(&self.host)?, api, wanted, arrived);
+        Ok(())
+    }
+
+    /// [`Engine::usage_each`] for the accounts of `state`.
+    fn read_each(
+        &self,
+        state: &State,
+        api: &dyn UsageApi,
+        wanted: &dyn Fn(ProviderId, &str) -> bool,
+        arrived: &(dyn Fn(AccountUsage, bool) + Sync),
+    ) {
+        let in_use = self.logins_in_use(state, api, wanted);
         let now = now_epoch() as i64;
 
-        // Each tool's live login and the account it belongs to. A login that
-        // cannot be read, or that nobody enrolled owns, is read for nobody.
-        let mut live_logins: Vec<(ProviderId, String, Vec<u8>)> = Vec::new();
-        for pid in ProviderId::ALL {
-            if !state.accounts.iter().any(|a| a.provider == pid) {
-                continue;
-            }
-            if let Ok(Some(LiveLogin { current, .. })) = self.read_live(pid) {
-                if let Some(owner) = live::owner(&state, pid, &current.details) {
-                    live_logins.push((pid, owner, current.blob));
+        let mut asks: Vec<Ask> = Vec::new();
+        for meta in &state.accounts {
+            let live = in_use
+                .iter()
+                .find(|(pid, owner, _)| *pid == meta.provider && owner == &meta.name);
+            let blob = match live {
+                Some((_, _, blob)) => Ok(blob.clone()),
+                None => vault::load(&self.host, &vault_id(meta.provider, &meta.name))
+                    .map_err(|e| UsageReport::Failed(e.to_string())),
+            };
+            let parked_claude = live.is_none() && meta.provider == ProviderId::ClaudeCode;
+            let last_check =
+                parked_claude.then(|| live::parked_check(&self.host, meta.provider, &meta.name));
+            let known = match blob.and_then(|blob| Request::for_blob(meta.provider, &blob, now)) {
+                Ok(Request::Known(report)) | Err(report) => report,
+                Ok(Request::Claude(token))
+                    if matches!(&last_check, Some(Some(c))
+                        if c.token == live::fingerprint(&token) && is_of_someone_else(c, meta)) =>
+                {
+                    UsageReport::Unauthorized
                 }
-            }
+                Ok(request) => {
+                    if wanted(meta.provider, &meta.name) {
+                        asks.push(Ask {
+                            wait: gap_before(&asks, meta.provider, api),
+                            meta,
+                            request,
+                            last_check,
+                        });
+                    }
+                    continue;
+                }
+            };
+            arrived(usage_of(meta, known), false);
         }
 
-        // Each account's request, with the last check of whose its token is
-        // for a parked Claude Code login (`Some(None)`: never checked).
-        type Planned<'a> = (
-            &'a AccountMeta,
-            std::result::Result<Request, UsageReport>,
-            Option<Option<live::Checked>>,
-        );
-        let requests: Vec<Planned> = state
-            .accounts
-            .iter()
-            .map(|a| {
-                let live = live_logins
-                    .iter()
-                    .find(|(pid, owner, _)| *pid == a.provider && owner == &a.name);
-                let blob = match live {
-                    Some((_, _, blob)) => Ok(blob.clone()),
-                    None => vault::load(&self.host, &vault_id(a.provider, &a.name))
-                        .map_err(|e| UsageReport::Failed(e.to_string())),
-                };
-                let parked_claude = live.is_none() && a.provider == ProviderId::ClaudeCode;
-                (
-                    a,
-                    blob.and_then(|blob| Request::for_blob(a.provider, &blob, now)),
-                    parked_claude.then(|| live::parked_check(&self.host, a.provider, &a.name)),
-                )
-            })
-            .collect();
-
-        let (read, found): (Vec<AccountUsage>, Vec<Option<(String, live::Checked)>>) =
-            std::thread::scope(|scope| {
-                let handles: Vec<_> = requests
-                    .into_iter()
-                    .map(|(meta, request, check)| {
-                        let handle = request.map(|request| {
-                            scope.spawn(move || match check {
-                                Some(last) => vetted(meta, request, last, api),
-                                None => (request.send(api), None),
-                            })
-                        });
-                        (meta, handle)
-                    })
-                    .collect();
-                handles
-                    .into_iter()
-                    .map(|(meta, handle)| {
-                        let (report, found) = match handle {
-                            Ok(h) => h.join().unwrap_or_else(|_| {
+        let found: Vec<(String, live::Checked)> = std::thread::scope(|scope| {
+            let asked: Vec<_> = asks
+                .into_iter()
+                .map(|ask| {
+                    scope.spawn(move || {
+                        let meta = ask.meta;
+                        let (report, found) = catch_unwind(AssertUnwindSafe(|| ask.answer(api)))
+                            .unwrap_or_else(|_| {
                                 (UsageReport::Failed("request panicked".into()), None)
-                            }),
-                            Err(report) => (report, None),
-                        };
-                        let usage = AccountUsage {
-                            provider: meta.provider,
-                            name: meta.name.clone(),
-                            report,
-                        };
-                        (usage, found.map(|check| (meta.name.clone(), check)))
+                            });
+                        arrived(usage_of(meta, report), true);
+                        found.map(|check| (meta.name.clone(), check))
                     })
-                    .unzip()
-            });
+                })
+                .collect();
+            asked
+                .into_iter()
+                // Only `arrived` can have panicked: the caller's to hear of.
+                .filter_map(|thread| thread.join().unwrap_or_else(|e| resume_unwind(e)))
+                .collect()
+        });
+        // Every enrolled account, not only those asked about: a check is
+        // dropped when its account is forgotten, not when it is left alone.
         let claude: Vec<&str> = state
             .accounts
             .iter()
@@ -665,13 +696,55 @@ impl<H: Host> Engine<H> {
             .map(|a| a.name.as_str())
             .collect();
         // Best effort: a check not kept is asked again next time.
-        let _ = live::record_parked_checks(
-            &self.host,
-            ProviderId::ClaudeCode,
-            found.into_iter().flatten().collect(),
-            &claude,
-        );
-        Ok(read)
+        let _ = live::record_parked_checks(&self.host, ProviderId::ClaudeCode, found, &claude);
+    }
+
+    /// Each tool's live login and the account of `state` it belongs to. One
+    /// that cannot be read, or that nobody enrolled owns, is nobody's.
+    ///
+    /// Whose token Claude Code holds decides whose numbers it reads, so
+    /// Anthropic is asked first, unless it was already, whenever that login
+    /// is about to be read with: the account it is taken for is `wanted` or,
+    /// when it is taken for nobody's, any is.
+    fn logins_in_use(
+        &self,
+        state: &State,
+        api: &dyn UsageApi,
+        wanted: &dyn Fn(ProviderId, &str) -> bool,
+    ) -> Vec<(ProviderId, String, Vec<u8>)> {
+        let mut in_use = Vec::new();
+        for pid in ProviderId::ALL {
+            if !state.accounts.iter().any(|a| a.provider == pid) {
+                continue;
+            }
+            let read = || self.read_live(pid).ok().flatten();
+            let owner = |login: &LiveLogin| live::owner(state, pid, &login.current.details);
+            let Some(mut login) = read() else { continue };
+            // A login that can't be asked about needs no deciding.
+            if !login.verified
+                && matches!(
+                    usage::claude_token(&login.current.blob, now_epoch() as i64),
+                    Token::Valid(_)
+                )
+            {
+                let about_to_be_read = match owner(&login) {
+                    Some(name) => wanted(pid, &name),
+                    None => state
+                        .accounts
+                        .iter()
+                        .any(|a| a.provider == pid && wanted(pid, &a.name)),
+                };
+                if about_to_be_read {
+                    self.check_live(api);
+                    let Some(checked) = read() else { continue };
+                    login = checked;
+                }
+            }
+            if let Some(name) = owner(&login) {
+                in_use.push((pid, name, login.current.blob));
+            }
+        }
+        in_use
     }
 
     /// Renew each parked Claude Code login whose access token has lapsed, or
@@ -757,6 +830,9 @@ impl<H: Host> Engine<H> {
                     None => Renewal::Failed("Anthropic's answer held no new token".into()),
                 },
                 Err(usage::FetchError::Unauthorized) => Renewal::Refused,
+                Err(usage::FetchError::RateLimited { .. }) => {
+                    Renewal::Failed(usage::RATE_LIMITED.into())
+                }
                 Err(usage::FetchError::Other(why)) => Renewal::Failed(why),
             };
             renewed.push((meta.name.clone(), outcome));
@@ -917,6 +993,59 @@ impl Request {
     }
 }
 
+fn usage_of(meta: &AccountMeta, report: UsageReport) -> AccountUsage {
+    AccountUsage {
+        provider: meta.provider,
+        name: meta.name.clone(),
+        report,
+    }
+}
+
+/// One account's request, to be sent from a thread of its own. Deliberately
+/// not `Debug`: the request holds a token.
+struct Ask<'a> {
+    meta: &'a AccountMeta,
+    request: Request,
+    /// For a parked Claude Code login, the last check of whose its token is
+    /// (`Some(None)`: never checked).
+    last_check: Option<Option<live::Checked>>,
+    /// How long it waits before it is sent: see [`gap_before`].
+    wait: Duration,
+}
+
+impl Ask<'_> {
+    /// Wait, then ask. A new check of whose the token is comes beside the
+    /// report, to be kept.
+    fn answer(self, api: &dyn UsageApi) -> (UsageReport, Option<live::Checked>) {
+        std::thread::sleep(self.wait);
+        match self.last_check {
+            Some(last) => vetted(self.meta, self.request, last, api),
+            None => (self.request.send(api), None),
+        }
+    }
+}
+
+/// How long the next request to `provider`'s service waits behind those
+/// already in `asks`: one more gap each. agy waits for none, letting in only
+/// so many at once by itself (see [`crate::agy_usage::AT_ONCE`]).
+fn gap_before(asks: &[Ask], provider: ProviderId, api: &dyn UsageApi) -> Duration {
+    if provider == ProviderId::AntigravityCli {
+        return Duration::ZERO;
+    }
+    let before = asks.iter().filter(|a| a.meta.provider == provider).count();
+    api.gap() * u32::try_from(before).unwrap_or(u32::MAX)
+}
+
+/// Whether `check` found `meta`'s token to be certainly another account's.
+fn is_of_someone_else(check: &live::Checked, meta: &AccountMeta) -> bool {
+    let found = Details {
+        label: check.label.clone(),
+        identity: Some(check.identity.clone()),
+        plan: None,
+    };
+    live::is_someone_else(&found, meta)
+}
+
 /// The read of `meta`'s parked Claude Code login, unless its token is found
 /// to be another account's: Anthropic is asked whose it is once per token,
 /// `last` being the last answer. A new answer comes back to be kept; none
@@ -947,15 +1076,7 @@ fn vetted(
             (asked, true)
         }
     };
-    let someone_else = check.as_ref().is_some_and(|c| {
-        let found = Details {
-            label: c.label.clone(),
-            identity: Some(c.identity.clone()),
-            plan: None,
-        };
-        live::is_someone_else(&found, meta)
-    });
-    let report = if someone_else {
+    let report = if check.as_ref().is_some_and(|c| is_of_someone_else(c, meta)) {
         UsageReport::Unauthorized
     } else {
         request.send(api)
@@ -1040,9 +1161,12 @@ mod tests {
     use crate::provider::claude_code::ClaudeCode;
     use crate::state::state_path;
     use crate::testing::FakeHost;
+    use std::time::{Duration, Instant};
 
     const TOKEN_A: &str = "SECRET-TOKEN-AAA";
     const TOKEN_B: &str = "SECRET-TOKEN-BBB";
+    /// One whose reads Anthropic turns away for coming too often.
+    const TOKEN_BUSY: &str = "SECRET-TOKEN-BUSY";
 
     fn creds(token: &str) -> String {
         format!(r#"{{"claudeAiOauth":{{"accessToken":"{token}","refreshToken":"R"}}}}"#)
@@ -1686,6 +1810,11 @@ mod tests {
         agy: std::sync::Mutex<Vec<Vec<u8>>>,
         /// Whose each token is, by email; one not here gets no answer.
         owners: Vec<(&'static str, &'static str)>,
+        /// See [`UsageApi::gap`].
+        gap: Duration,
+        /// What comes over Anthropic, or agy, handed this token or login
+        /// before it answers: it may dawdle, or fall over.
+        meanwhile: Box<dyn Fn(&str) + Send + Sync>,
     }
 
     impl FakeApi {
@@ -1699,6 +1828,8 @@ mod tests {
                     (TOKEN_B, "b@x.com"),
                     ("SECRET-TOKEN-B2", "b@x.com"),
                 ],
+                gap: Duration::ZERO,
+                meanwhile: Box::new(|_| {}),
             }
         }
 
@@ -1715,6 +1846,7 @@ mod tests {
         fn agy(&self, login: &[u8]) -> std::result::Result<serde_json::Value, usage::FetchError> {
             self.agy.lock().unwrap().push(login.to_vec());
             let text = String::from_utf8_lossy(login);
+            (self.meanwhile)(&text);
             if text.contains("fake-refresh-dead") {
                 return Err(usage::FetchError::Unauthorized);
             }
@@ -1772,11 +1904,19 @@ mod tests {
 
         fn claude(&self, token: &str) -> std::result::Result<serde_json::Value, usage::FetchError> {
             self.seen.lock().unwrap().push(token.to_owned());
+            (self.meanwhile)(token);
             match token {
                 TOKEN_A => Ok(serde_json::json!({"five_hour": {"utilization": 10}})),
                 "SECRET-TOKEN-B2" => Ok(serde_json::json!({"five_hour": {"utilization": 20}})),
+                TOKEN_BUSY => Err(usage::FetchError::RateLimited {
+                    retry_after: Some(120),
+                }),
                 _ => Err(usage::FetchError::Unauthorized),
             }
+        }
+
+        fn gap(&self) -> Duration {
+            self.gap
         }
 
         fn codex(
@@ -1810,6 +1950,11 @@ mod tests {
             self.seen.lock().unwrap().push(format!("renew|{refresh}"));
             if refresh == "SECRET-RT-DEAD" {
                 return Err(usage::FetchError::Unauthorized);
+            }
+            if refresh == "SECRET-RT-BUSY" {
+                return Err(usage::FetchError::RateLimited {
+                    retry_after: Some(120),
+                });
             }
             Ok(serde_json::json!({
                 "access_token": format!("{refresh}-NEW-AT"),
@@ -1899,6 +2044,25 @@ mod tests {
         let renewed = engine.renew_parked(&FakeApi::new(), &|_| true).unwrap();
 
         assert_eq!(renewed, [("work".to_owned(), Renewal::Refused)]);
+        assert_eq!(
+            vault::load(engine.host(), &vault_id(ProviderId::ClaudeCode, "work")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn a_renewal_turned_away_for_coming_too_often_failed_and_leaves_the_login_as_it_was() {
+        let engine = parked_and_in_use_lapsed("SECRET-RT-BUSY");
+        let before = vault::load(engine.host(), &vault_id(ProviderId::ClaudeCode, "work")).unwrap();
+
+        let renewed = engine.renew_parked(&FakeApi::new(), &|_| true).unwrap();
+        assert_eq!(
+            renewed,
+            [(
+                "work".to_owned(),
+                Renewal::Failed(usage::RATE_LIMITED.into())
+            )]
+        );
         assert_eq!(
             vault::load(engine.host(), &vault_id(ProviderId::ClaudeCode, "work")).unwrap(),
             before
@@ -2531,6 +2695,295 @@ mod tests {
         engine.remove("personal", None).unwrap();
         engine.usage(&FakeApi::new()).unwrap();
         assert!(live::parked_check(engine.host(), ProviderId::ClaudeCode, "personal").is_none());
+    }
+
+    // ---- reading only some of the accounts, each as it answers
+
+    /// What `usage_each` handed over, in the order it came, with whether
+    /// anyone was asked for it.
+    fn each(
+        engine: &Engine<FakeHost>,
+        api: &FakeApi,
+        wanted: &dyn Fn(ProviderId, &str) -> bool,
+    ) -> Vec<(String, UsageReport, bool)> {
+        let came = std::sync::Mutex::new(Vec::new());
+        engine
+            .usage_each(api, wanted, &|read, asked| {
+                came.lock().unwrap().push((read.name, read.report, asked));
+            })
+            .unwrap();
+        came.into_inner().unwrap()
+    }
+
+    fn profiled(api: &FakeApi) -> Vec<String> {
+        api.profiled.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn an_account_not_wanted_is_neither_asked_about_nor_reported() {
+        let engine = work_and_personal();
+        let api = FakeApi::new();
+        let came = each(&engine, &api, &|provider, name| {
+            provider == ProviderId::ClaudeCode && name == "work"
+        });
+        assert_eq!(came.len(), 1, "{came:?}");
+        let (name, report, asked) = &came[0];
+        assert_eq!(
+            (name.as_str(), five_hour(report), *asked),
+            ("work", 10.0, true)
+        );
+        assert_eq!(*api.seen.lock().unwrap(), [TOKEN_A]);
+        // nor is Anthropic asked whose the token of the one left alone is
+        assert_eq!(profiled(&api), [TOKEN_A]);
+    }
+
+    #[test]
+    fn whose_the_login_in_use_is_is_asked_only_when_its_account_is_read() {
+        let engine = work_and_personal();
+        let api = FakeApi::new();
+        each(&engine, &api, &|_, name| name == "personal");
+        assert_eq!(profiled(&api), [TOKEN_B]);
+        each(&engine, &api, &|_, name| name == "work");
+        assert_eq!(profiled(&api), [TOKEN_B, TOKEN_A]);
+    }
+
+    #[test]
+    fn a_login_in_use_no_account_is_known_to_own_is_asked_about_before_any_is_read() {
+        let engine = work_and_personal();
+        // personal's login, under a record that names someone never enrolled
+        sign_in_as(engine.host(), "SECRET-TOKEN-B2", "c@x.com");
+        let api = FakeApi::new();
+        each(&engine, &api, &|_, _| false);
+        assert!(profiled(&api).is_empty());
+
+        let came = each(&engine, &api, &|_, name| name == "personal");
+        assert_eq!(profiled(&api), ["SECRET-TOKEN-B2"]);
+        assert_eq!(came.len(), 1, "{came:?}");
+        assert_eq!(five_hour(&came[0].1), 20.0);
+        assert_eq!(*api.seen.lock().unwrap(), ["SECRET-TOKEN-B2"]);
+    }
+
+    #[test]
+    fn a_login_in_use_found_to_be_an_account_not_wanted_is_read_for_nobody() {
+        // taken for work's until Anthropic says it is personal's
+        let engine = token_replaced_under_works_record("SECRET-TOKEN-B2");
+        let api = FakeApi::new();
+        let came = each(&engine, &api, &|_, name| name == "work");
+        assert_eq!(came.len(), 1, "{came:?}");
+        assert_eq!(five_hour(&came[0].1), 10.0);
+        // work was read with its own parked token
+        assert_eq!(*api.seen.lock().unwrap(), [TOKEN_A]);
+    }
+
+    #[test]
+    fn what_is_known_without_asking_is_reported_whether_wanted_or_not() {
+        use crate::provider::antigravity::{tests, OAUTH_TOKEN, USER_STATUS};
+        let engine = parked_and_in_use_lapsed("SECRET-RT-A");
+        let ide = serde_json::json!({
+            OAUTH_TOKEN: tests::token_row("1//refresh"),
+            USER_STATUS: tests::status_row("a@x.com"),
+        });
+        engine
+            .add_signed_in(ProviderId::Antigravity, "ide", ide.to_string().as_bytes())
+            .unwrap();
+
+        let api = FakeApi::new();
+        let put_to_the_caller = std::cell::RefCell::new(Vec::new());
+        let came = each(&engine, &api, &|_, name| {
+            put_to_the_caller.borrow_mut().push(name.to_owned());
+            false
+        });
+        let whose: Vec<_> = came
+            .iter()
+            .map(|(name, _, asked)| (name.as_str(), *asked))
+            .collect();
+        assert_eq!(
+            whose,
+            [("work", false), ("personal", false), ("ide", false)]
+        );
+        assert_eq!(
+            (&came[0].1, &came[1].1),
+            (&UsageReport::Expired, &UsageReport::Expired)
+        );
+        // the quota Antigravity IDE keeps with its own login
+        assert!(matches!(came[2].1, UsageReport::Ok(_)));
+        // there was nothing to decide, and nobody was asked anything
+        assert!(put_to_the_caller.borrow().is_empty());
+        assert!(api.seen.lock().unwrap().is_empty());
+        assert!(profiled(&api).is_empty());
+    }
+
+    #[test]
+    fn a_parked_login_already_found_to_be_someone_elses_is_known_without_asking() {
+        let engine = work_and_personal();
+        parked_as_personal(&engine, TOKEN_C);
+        let api = FakeApi::new().with_owner(TOKEN_C, "c@x.com");
+        engine.usage(&api).unwrap();
+        let asked_before = profiled(&api);
+
+        assert_eq!(
+            each(&engine, &api, &|_, _| false),
+            [("personal".to_owned(), UsageReport::Unauthorized, false)]
+        );
+        assert_eq!(profiled(&api), asked_before);
+    }
+
+    #[test]
+    fn an_answer_is_handed_over_while_another_is_still_awaited() {
+        let engine = work_and_personal();
+        parked_as_personal(&engine, "SECRET-TOKEN-B2");
+        let (tell, told) = std::sync::mpsc::channel();
+        let told = std::sync::Mutex::new(told);
+        // work's answer comes only once personal's was handed over
+        let api = FakeApi {
+            meanwhile: Box::new(move |token| {
+                if token == TOKEN_A {
+                    told.lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(5))
+                        .expect("personal's answer was held back");
+                }
+            }),
+            ..FakeApi::new()
+        };
+        let came = std::sync::Mutex::new(Vec::new());
+        engine
+            .usage_each(&api, &|_, _| true, &|read, _| {
+                let personal = read.name == "personal";
+                came.lock()
+                    .unwrap()
+                    .push((read.name, five_hour(&read.report)));
+                if personal {
+                    let _ = tell.send(());
+                }
+            })
+            .unwrap();
+        assert_eq!(
+            came.into_inner().unwrap(),
+            [("personal".to_owned(), 20.0), ("work".to_owned(), 10.0)]
+        );
+    }
+
+    #[test]
+    fn all_together_they_come_in_the_accounts_own_order_whoever_answers_first() {
+        let engine = work_and_personal();
+        parked_as_personal(&engine, "SECRET-TOKEN-B2");
+        let api = FakeApi {
+            meanwhile: Box::new(|token| {
+                if token == TOKEN_A {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }),
+            ..FakeApi::new()
+        };
+        let all = engine.usage(&api).unwrap();
+        let read: Vec<_> = all
+            .iter()
+            .map(|u| (u.name.as_str(), five_hour(&u.report)))
+            .collect();
+        assert_eq!(read, [("work", 10.0), ("personal", 20.0)]);
+    }
+
+    #[test]
+    fn a_request_that_falls_over_is_a_failed_read_and_the_others_still_come() {
+        let engine = work_and_personal();
+        parked_as_personal(&engine, "SECRET-TOKEN-B2");
+        let api = FakeApi {
+            meanwhile: Box::new(|token| assert_ne!(token, TOKEN_A, "as the test means it to")),
+            ..FakeApi::new()
+        };
+        let mut came = each(&engine, &api, &|_, _| true);
+        came.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(five_hour(&came[0].1), 20.0);
+        assert_eq!(
+            came[1],
+            (
+                "work".to_owned(),
+                UsageReport::Failed("request panicked".into()),
+                true
+            )
+        );
+    }
+
+    #[test]
+    fn an_answer_the_caller_falls_over_on_is_not_hushed_up() {
+        let engine = work_and_personal();
+        let fell_over = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            engine.usage_each(&FakeApi::new(), &|_, _| true, &|_, _| {
+                panic!("as the test means it to")
+            })
+        }));
+        assert!(fell_over.is_err());
+    }
+
+    #[test]
+    fn requests_to_one_service_start_a_gap_apart_and_agy_keeps_its_own_queue() {
+        use crate::provider::antigravity_cli::tests::login;
+        let engine = agy_a_and_b();
+        sign_in_as(engine.host(), TOKEN_A, "a@x.com");
+        engine.enroll(ProviderId::ClaudeCode, "work").unwrap();
+        sign_in_as(engine.host(), "SECRET-TOKEN-B2", "b@x.com");
+        engine.enroll(ProviderId::ClaudeCode, "personal").unwrap();
+
+        let started = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let starts = started.clone();
+        let gap = Duration::from_millis(500);
+        let api = FakeApi {
+            gap,
+            meanwhile: Box::new(move |with| {
+                let at = Instant::now();
+                starts.lock().unwrap().push((with.to_owned(), at));
+            }),
+            ..FakeApi::new()
+        };
+        let before = Instant::now();
+        assert_eq!(engine.usage(&api).unwrap().len(), 4);
+
+        let started = started.lock().unwrap();
+        let start = |with: &str| started.iter().find(|(w, _)| w == with).unwrap().1;
+        let (first, second) = (start(TOKEN_A), start("SECRET-TOKEN-B2"));
+        assert!(first < second);
+        assert!(second - before >= gap);
+        // agy lets in only so many at once by itself: neither read waits here
+        for refresh in ["fake-refresh-a1", "fake-refresh-b1"] {
+            let of = if refresh.ends_with("a1") {
+                "a@x.com"
+            } else {
+                "b@x.com"
+            };
+            assert!(start(&login(of, refresh)) < second, "{refresh}");
+        }
+    }
+
+    #[test]
+    fn the_checks_of_parked_logins_left_alone_this_time_are_kept() {
+        let engine = work_and_personal();
+        let api = FakeApi::new();
+        engine.usage(&api).unwrap();
+        let kept = |name| live::parked_check(engine.host(), ProviderId::ClaudeCode, name);
+        assert!(kept("personal").is_some());
+
+        // work is parked now, and the only one read: its check is new
+        engine.switch("personal", None).unwrap();
+        assert!(kept("work").is_none());
+        each(&engine, &api, &|_, name| name == "work");
+        assert!(kept("work").is_some());
+        assert!(kept("personal").is_some());
+    }
+
+    #[test]
+    fn a_read_turned_away_for_coming_too_often_keeps_how_long_to_stay_away() {
+        let engine = work_and_personal();
+        parked_as_personal(&engine, TOKEN_BUSY);
+        let all = engine.usage(&FakeApi::new()).unwrap();
+        assert_eq!(
+            report_for(&all, "personal"),
+            &UsageReport::RateLimited {
+                retry_after: Some(120)
+            }
+        );
+        // one account turned away is no reason to doubt another's numbers
+        assert_eq!(five_hour(report_for(&all, "work")), 10.0);
     }
 
     // ---- tools that sign in by themselves

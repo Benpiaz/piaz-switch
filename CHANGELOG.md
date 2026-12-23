@@ -2,18 +2,65 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-23
+
+### Added
+- **Numbers stay on screen, each account's with its own time.** When a service turns
+  an account's usage reads away, or there's no network, its last numbers stay for up
+  to a day, also after a restart (all but a DeepSeek balance, which isn't written
+  down). Once they are 10 minutes old the row says when they are from, why there are
+  no newer ones and, where reads are turned away, when the next one is; after half an
+  hour its bars dim. A limit that has reset since says when, and that it hasn't been
+  read since.
+- `piaz-switch list` shows the app's last numbers, with their time, for an account it
+  can't read right now, instead of only an error.
+
+### Changed
+- Each account is read on its own schedule instead of all of them together every
+  5 minutes: the one in use every 3 minutes, the others every 10, and each shortly
+  after one of its limits resets.
+- An account whose reads are turned away is read less often for a while, down to every
+  15 minutes for the one in use and every 30 for the others. **Refresh** reads it
+  again from two minutes after it was turned away; only a time the service itself
+  names, up to 6 hours, holds back Refresh too. A restart changes none of this, and
+  the other accounts are read as usual.
+- Opening the window reads only accounts not read for a minute (the one in use) or
+  five (the others), instead of all of them, and leaves one being turned away to its
+  own turn.
+- Numbers show as each account answers, instead of all at once after the slowest, and
+  the time of the last ones stays at the top while others are being read.
+- With Piaz Switch as Claude Code's status line, the limits Claude Code reports there
+  show for the account in use as soon as they come, not only when Anthropic turned a
+  read away.
+- The automatic switch, the notifications and the account offered when one runs out
+  go by recent numbers only: up to 15 minutes old for the account in use, 45 for the
+  others.
+- The tray says when numbers are over 15 minutes old: the account's line in the menu
+  ends with the time they were read, and the percent in the Mac menu bar or the
+  Windows tooltip gets a `~`.
+
 ### Fixed
+- Limits no longer disappear with "Usage is read too often right now" and stay away
+  for hours. One account turned away had every account read again on each look at the
+  window, which got more of them turned away, and after 15 minutes the numbers it
+  still had were dropped.
+- "Reading…" no longer hangs at the top of the window. One slow account no longer
+  holds the others back, and neither does a warm-up, which could keep every account
+  from being read for up to two minutes.
+- A warm-up is no longer skipped because the last usage read was turned away.
+- Usage is read again as soon as the computer wakes, instead of up to 5 minutes later.
+- The tray menu is rebuilt only when something in it changed, not every minute.
 - On a Mac, a copy run straight from its disk image, or one macOS runs from a
   temporary place because it wasn't dragged to Applications in Finder, now installs a
   new version when you click **Install and Restart**, instead of sending you to the
-  download page. The new version goes to the Applications folder (your own, if you
-  can't change the computer's) and opens from there; the update window says where.
-  From then on, updates install themselves.
+  download page. It goes to the Applications folder (your own, if you can't change
+  the computer's) and opens from there; the update window says where. From then on,
+  updates install themselves.
 - On a Mac, opening at login, the daily renewal of parked logins and Claude Code's
-  status line kept pointing at the disk image when they were turned on in a copy run
-  from it, and stopped once it was ejected. Open the app from Applications once and
-  they point at it from then on. A copy run from the disk image now asks you to move
-  it to Applications before any of them is turned on.
+  status line no longer stop for good once the disk image they were turned on from is
+  ejected: open the app from Applications once and they run from there. A copy run
+  from the disk image now asks you to move it to Applications before any of them is
+  turned on.
 
 ## [0.8.0] - 2026-12-11
 

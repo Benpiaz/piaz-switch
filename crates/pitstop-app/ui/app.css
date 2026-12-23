@@ -589,6 +589,12 @@
     color: var(--ink-2);
     font-variant-numeric: tabular-nums;
   }
+  .status-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .status-dot {
     width: 7px;
     height: 7px;
@@ -1044,6 +1050,9 @@
   .pace-mark.over {
     background: var(--bad);
   }
+  .row.old .bar {
+    opacity: 0.6;
+  }
   .meter-figure {
     text-align: right;
     font-size: 14px;
@@ -1077,6 +1086,9 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .meter-resets:only-child {
+    white-space: normal;
   }
   .meter-pace {
     flex: none;
@@ -1117,6 +1129,7 @@
     border-radius: var(--r-md);
     background: var(--fill-soft);
     color: var(--ink-2);
+    overflow-wrap: anywhere;
   }
   .chip svg {
     flex: none;

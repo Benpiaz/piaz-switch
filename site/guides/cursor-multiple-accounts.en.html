@@ -41,7 +41,7 @@
 <p>Every write is atomic, and a failed switch puts the old login back. From a terminal, <code>piaz-switch use &lt;name&gt;</code> switches a Cursor account too, but only while Cursor is closed.</p>
 
 <h2>What limits do you see for each Cursor account?</h2>
-<p>Piaz Switch shows the plan as Cursor's site names it, such as Plus or Pro, and the share of it used this period. It reads them from the same service Cursor's own usage panel uses, with each account's own login, when the app starts, when you click <strong>Refresh</strong>, after a switch, and every 5 minutes.</p>
+<p>Piaz Switch shows the plan as Cursor's site names it, such as Plus or Pro, and the share of it used this period. It reads them from the same service Cursor's own usage panel uses, with each account's own login, when you click <strong>Refresh</strong>, after a switch, shortly after the period resets, and by itself every 3 minutes for the account in use and every 10 for the others, less often for a while when reads are turned away.</p>
 <p>The period depends on the plan. Cursor's <a href="https://cursor.com/help/models-and-usage/usage-limits" target="_blank" rel="noopener">usage limits page</a> says that on its current paid plans the included pool refreshes weekly, that on legacy plans usage resets monthly with your billing cycle, and that unused included usage doesn't roll over on either kind of plan. So the bar covers a week on weekly plans such as Plus, and a month on the older ones.</p>
 <ul>
   <li><strong>All accounts together:</strong> with two or more Cursor accounts, a row adds up their use and pace, each weighted by its plan.</li>

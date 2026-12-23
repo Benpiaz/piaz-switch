@@ -531,6 +531,15 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* One line whatever the window's width: a read starting or ending never
+     moves the list below. */
+  .status-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .status-dot {
     width: 7px;
     height: 7px;
@@ -1084,6 +1093,12 @@
     background: var(--bad);
   }
 
+  /* Old numbers: only the bars step back. The figures say the same and stay
+     as readable as any other. */
+  .row.old .bar {
+    opacity: 0.6;
+  }
+
   .meter-figure {
     text-align: right;
     font-size: 14px;
@@ -1123,6 +1138,12 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* With no pace beside it, a long one ("reset yesterday 23:10, not read
+     since") takes a second line rather than lose its end. */
+  .meter-resets:only-child {
+    white-space: normal;
   }
 
   .meter-pace {
@@ -1170,6 +1191,8 @@
     border-radius: var(--r-md);
     background: var(--fill-soft);
     color: var(--ink-2);
+    /* A service's message may hold an address with nowhere to break. */
+    overflow-wrap: anywhere;
   }
 
   .chip svg {

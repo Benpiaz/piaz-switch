@@ -1,16 +1,19 @@
-//! The app's running state: the last usage read, the snapshot built from it,
-//! and the one place that rebuilds both the window and the tray menu.
+//! The app's running state: what is known of the accounts' usage, the passes
+//! that read it, the snapshot built from it, and the one place that rebuilds
+//! both the window and the tray menu.
 
 use std::collections::{HashMap, HashSet};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use pitstop_core::activity::{self, verb, By, Entry};
-use pitstop_core::engine::{AccountUsage, Renewal};
+use pitstop_core::engine::Renewal;
 use pitstop_core::live::Live;
 use pitstop_core::usage::Http;
-use pitstop_core::{signin, Engine, ProviderId, RealHost};
+use pitstop_core::{claude_live, signin, usage_cache, Engine, ProviderId, RealHost, State};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
@@ -19,11 +22,19 @@ use crate::duty::{self, WarmStanding};
 use crate::i18n::Lang;
 use crate::model::{self, Snapshot, WarmState};
 use crate::notified::Notified;
+use crate::pacing::{Account, AccountId, Ask};
 use crate::toast::{self, Act};
-use crate::{renew, settings, warm};
+use crate::tracker::{Answer, Tracker};
+use crate::{settings, warm};
 
 /// How often the app looks whether a warm-up, switch or notice is due.
 const DUTIES_EVERY: Duration = Duration::from_secs(60);
+/// How often it looks whether any account's usage is due to be asked for.
+/// Judged by the clock on the wall each time: a longer sleep would not count
+/// the time a Mac spends asleep.
+const TICK_EVERY: Duration = Duration::from_secs(15);
+/// The pause between showing one answer of a pass and those that came since.
+const SHOW_EVERY: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
 pub struct AppState {
@@ -35,6 +46,60 @@ pub struct AppState {
     /// A round of duties is under way; another is not started over it.
     duties: AtomicBool,
     automatic: Mutex<Automatic>,
+}
+
+impl AppState {
+    /// `ops`, unless a change is under way. A pass takes it only so: a warm-up
+    /// holds it for minutes, and no account would be read until it is over.
+    #[must_use = "it is held only as long as this is"]
+    fn ops_if_free(&self) -> Option<MutexGuard<'_, ()>> {
+        match self.ops.try_lock() {
+            Ok(op) => Some(op),
+            Err(TryLockError::WouldBlock) => None,
+            // Let go by a panic: it guards no state that could be left halfway.
+            Err(TryLockError::Poisoned(op)) => Some(op.into_inner()),
+        }
+    }
+
+    /// Do `work`; a panic in it stops only that, and leaves the state fit to
+    /// use.
+    fn guarded(&self, work: impl FnOnce()) {
+        if catch_unwind(AssertUnwindSafe(work)).is_err() {
+            self.inner.clear_poison();
+        }
+    }
+
+    /// Make the pass that was started, with `make`. However that ends, a
+    /// panic included, the pass is over and the next one may start: what was
+    /// asked for meanwhile.
+    #[must_use = "what was asked for meanwhile is still to be asked"]
+    fn pass(&self, make: impl FnOnce()) -> Option<Ask> {
+        self.guarded(make);
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.tracker.ended()
+    }
+
+    /// Do `warm_up` with the login of `id` lent to it (see [`Tracker::lend`]),
+    /// for just as long as it takes: handed in, it can't outlast the loan.
+    /// The login is back also when the warm-up fell over, or its account would
+    /// never be read again.
+    fn lend<T>(&self, id: &AccountId, warm_up: impl FnOnce() -> T) -> T {
+        struct Loan<'a>(&'a AppState);
+        impl Loan<'_> {
+            fn tracker(&self, change: impl FnOnce(&mut Tracker)) {
+                let mut inner = self.0.inner.lock().unwrap_or_else(|e| e.into_inner());
+                change(&mut inner.tracker);
+            }
+        }
+        impl Drop for Loan<'_> {
+            fn drop(&mut self) {
+                self.tracker(Tracker::returned);
+            }
+        }
+        let loan = Loan(self);
+        loan.tracker(|tracker| tracker.lend(id));
+        warm_up()
+    }
 }
 
 /// What the automatic switch and the notices remember while the app runs.
@@ -80,13 +145,20 @@ impl Automatic {
 #[derive(Default)]
 struct Inner {
     revision: u64,
-    usage: Vec<AccountUsage>,
-    reads: duty::Reads,
-    updated_at: Option<i64>,
+    tracker: Tracker,
     installed: Vec<(ProviderId, bool)>,
     snapshot: Option<Snapshot>,
     warm: Vec<WarmState>,
-    renewals: renew::Failures,
+}
+
+impl Inner {
+    /// The accounts as the last look at them found them.
+    fn accounts(&self) -> Vec<Account> {
+        self.snapshot
+            .as_ref()
+            .map(Snapshot::accounts)
+            .unwrap_or_default()
+    }
 }
 
 /// Where Pitstop keeps its state: the home directory, or `PITSTOP_HOME` to
@@ -130,16 +202,14 @@ pub fn refresh(app: &AppHandle) {
     // Copy what the snapshot needs, then read the accounts (files, and the
     // keychain on macOS) without holding the lock.
     let state = app.state::<AppState>();
-    let (revision, usage, reading, updated_at, installed, warm) = {
+    let (revision, tracker, installed, warm) = {
         let Ok(mut inner) = state.inner.lock() else {
             return;
         };
         inner.revision += 1;
         (
             inner.revision,
-            inner.usage.clone(),
-            inner.reads.busy(),
-            inner.updated_at,
+            inner.tracker.clone(),
             inner.installed.clone(),
             inner.warm.clone(),
         )
@@ -149,9 +219,7 @@ pub fn refresh(app: &AppHandle) {
         &model::Input {
             revision,
             now: now(),
-            usage: &usage,
-            reading,
-            updated_at,
+            tracker: &tracker,
             installed: &installed,
             settings: &settings,
             language: lang,
@@ -173,21 +241,89 @@ pub fn refresh(app: &AppHandle) {
         }
         inner.snapshot = Some(snapshot.clone());
     }
-    crate::cli::keep_usage(&snapshot);
+    crate::cli::keep_usage(&snapshot, &tracker);
     let _ = app.emit("snapshot", &snapshot);
     crate::tray::update(app, &snapshot, lang);
 }
 
-/// Usage read under an account's old name now belongs to its new one.
-pub fn rename_usage(app: &AppHandle, provider: ProviderId, old: &str, new: &str) {
-    let state = app.state::<AppState>();
-    if let Ok(mut inner) = state.inner.lock() {
-        for usage in &mut inner.usage {
-            if usage.provider == provider && usage.name == old {
-                new.clone_into(&mut usage.name);
-            }
-        }
+// ---------- usage: who is asked about, and what came of it
+
+/// Take up what the last run left of the accounts' usage, so the first look
+/// at them shows numbers and nobody is asked about before their turn for the
+/// app having started. Called once, before that look.
+pub fn take_up_usage(app: &AppHandle) {
+    let Some(cache) = usage_cache::load(&host()) else {
+        return;
     };
+    let Ok(known) = engine().state() else {
+        return;
+    };
+    let tracker = Tracker::seeded(&cache, &ids_of(&known), now());
+    if let Ok(mut inner) = app.state::<AppState>().inner.lock() {
+        inner.tracker = tracker;
+    };
+}
+
+fn ids_of(state: &State) -> Vec<AccountId> {
+    state
+        .accounts
+        .iter()
+        .map(|a| (a.provider, a.name.clone()))
+        .collect()
+}
+
+/// Change what is known of the accounts' usage. What follows from a change to
+/// an account is made while `ops` is still held for it, so a pass that ends
+/// meanwhile never sees one without the other.
+fn track(app: &AppHandle, change: impl FnOnce(&mut Tracker)) {
+    if let Ok(mut inner) = app.state::<AppState>().inner.lock() {
+        change(&mut inner.tracker);
+    };
+}
+
+/// What is known under an account's old name now belongs to its new one.
+pub fn renamed(app: &AppHandle, provider: ProviderId, old: &str, new: &str) {
+    let (old, new) = ((provider, old.to_owned()), (provider, new.to_owned()));
+    track(app, |tracker| tracker.rename(&old, &new));
+}
+
+/// The account is gone, or just added and maybe named as an old one was:
+/// nothing is known of its usage.
+pub fn forget_usage(app: &AppHandle, provider: ProviderId, name: &str) {
+    let id = (provider, name.to_owned());
+    track(app, |tracker| tracker.forget(&id));
+}
+
+/// The account was signed in to again: what its old login came to is over.
+pub fn signed_in_again(app: &AppHandle, provider: ProviderId, name: &str) {
+    let id = (provider, name.to_owned());
+    track(app, |tracker| tracker.new_login(&id));
+}
+
+/// Something just happened to these accounts of `provider` that their limits
+/// will show: they are asked about ahead of their turn.
+pub fn ask_soon<'a>(
+    app: &AppHandle,
+    provider: ProviderId,
+    names: impl IntoIterator<Item = &'a str>,
+) {
+    track(app, |tracker| {
+        for name in names {
+            tracker.nudge(&(provider, name.to_owned()));
+        }
+    });
+    ask(app, Ask::Tick);
+}
+
+/// The account the last look found `provider` using, without looking again.
+pub fn last_in_use(app: &AppHandle, provider: ProviderId) -> Option<String> {
+    let state = app.state::<AppState>();
+    let inner = state.inner.lock().ok()?;
+    inner
+        .accounts()
+        .into_iter()
+        .find(|a| a.in_use && a.id.0 == provider)
+        .map(|a| a.id.1)
 }
 
 /// Stop a sign-in that is running, then quit.
@@ -196,73 +332,84 @@ pub fn quit(app: &AppHandle) {
     app.exit(0);
 }
 
-/// Ask Anthropic and OpenAI for every account's usage, off the calling
-/// thread; a read already under way is not started twice.
-pub fn read_usage(app: &AppHandle) {
-    read(app, false);
-}
-
-/// [`read_usage`] even right after another read: an account just added has
-/// no reading at all.
-pub fn read_usage_now(app: &AppHandle) {
-    read(app, true);
-}
-
-/// Ask for a read; [`duty::Reads`] says when it happens.
-fn read(app: &AppHandle, now_anyway: bool) {
-    let plan = {
+/// Ask for the accounts' usage: a pass over those worth asking about starts,
+/// off the calling thread, or follows the one under way (see
+/// [`crate::pacing`]).
+pub fn ask(app: &AppHandle, ask: Ask) {
+    let starts = {
         let state = app.state::<AppState>();
         let Ok(mut inner) = state.inner.lock() else {
             return;
         };
-        inner.reads.ask(now_anyway, now())
+        let accounts = inner.accounts();
+        inner.tracker.ask(ask, &accounts, now())
     };
-    follow(app, plan);
+    if starts {
+        start_pass(app, ask);
+    }
 }
 
-fn follow(app: &AppHandle, plan: duty::ReadPlan) {
-    match plan {
-        duty::ReadPlan::Nothing => {}
-        duty::ReadPlan::Start => start_read(app),
-        duty::ReadPlan::WaitUntil(due) => {
-            let later = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs((due - now()).max(0) as u64));
-                let plan = {
-                    let state = later.state::<AppState>();
-                    let Ok(mut inner) = state.inner.lock() else {
-                        return;
-                    };
-                    inner.reads.turn_came(due, now())
-                };
-                follow(&later, plan);
-            });
-            // Refresh spins while the read waits for its turn.
-            refresh(app);
-        }
+/// One look at the clock: Claude Code's own figures, what grew too old to be
+/// shown as it is, and whoever is due. Made every few seconds, so all of it
+/// is in memory but one small file.
+fn tick(app: &AppHandle) {
+    let figures = take_in(app, Vec::new());
+    let outdated = app.state::<AppState>().inner.lock().is_ok_and(|inner| {
+        inner
+            .snapshot
+            .as_ref()
+            .is_some_and(|shown| model::is_outdated(shown, now()))
+    });
+    if figures || outdated {
+        refresh(app);
     }
+    ask(app, Ask::Tick);
+}
+
+/// Take in what a pass brought, and Claude Code's own figures for its account
+/// in use, which are looked up before the state is locked. True when those
+/// changed what is shown.
+fn take_in(app: &AppHandle, answers: Vec<Answer>) -> bool {
+    let at = now();
+    let figures = claude_live::load(&host(), at);
+    let state = app.state::<AppState>();
+    let Ok(mut inner) = state.inner.lock() else {
+        return false;
+    };
+    inner.tracker.take_in(answers);
+    let accounts = inner.accounts();
+    figures.is_some_and(|figures| inner.tracker.figures(&figures, &accounts, at))
 }
 
 /// Renew the parked Claude Code logins whose token has lapsed, so the read
-/// that follows can read them; switches wait meanwhile.
-fn renew_parked(app: &AppHandle) {
+/// that follows can read them; switches wait meanwhile. False when that is
+/// put off, something else having hold of the logins: the read doesn't wait.
+fn renew_parked(app: &AppHandle) -> bool {
     // The daily renewal is running: it renews them this time.
     if !crate::cli::hold_presence() {
-        return;
+        return false;
     }
     let state = app.state::<AppState>();
-    // Never `inner` held while waiting for `ops`.
-    let failures = match state.inner.lock() {
-        Ok(inner) => inner.renewals.clone(),
-        Err(_) => return,
-    };
     let at = now();
     let renewed = {
-        let _op = state.ops.lock();
-        engine().renew_parked(&Http::new(), &|name| failures.due(name, at))
+        let Some(_op) = state.ops_if_free() else {
+            return false;
+        };
+        // Never `inner` held while they are renewed.
+        let failures = match state.inner.lock() {
+            Ok(inner) => inner.tracker.renewals.clone(),
+            Err(_) => return true,
+        };
+        let renewed = engine().renew_parked(&Http::new(), &|name| failures.due(name, at));
+        // Before anybody can sign in to one of them again: what became of
+        // its old login is not the new one's.
+        if let Ok(renewed) = &renewed {
+            track(app, |tracker| tracker.renewals.note(renewed, now()));
+        }
+        renewed
     };
     let Ok(renewed) = renewed else {
-        return;
+        return true;
     };
     let host = host();
     for (name, renewal) in &renewed {
@@ -285,9 +432,7 @@ fn renew_parked(app: &AppHandle) {
             );
         }
     }
-    if let Ok(mut inner) = state.inner.lock() {
-        inner.renewals.note(&renewed, now());
-    };
+    true
 }
 
 /// Add a change to the activity log; one that can't be written stops nothing.
@@ -352,59 +497,105 @@ pub fn switched_by_hand(app: &AppHandle, provider: ProviderId, from: Option<&str
     };
 }
 
-/// Read every account's usage, off the calling thread.
-fn start_read(app: &AppHandle) {
+/// Make a pass, off the calling thread.
+fn start_pass(app: &AppHandle, ask: Ask) {
     let app = app.clone();
     std::thread::spawn(move || {
-        refresh(&app);
-        // However the read ends, the next one may start.
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| renew_parked(&app)));
-        let read_now = std::panic::catch_unwind(|| engine().usage(&Http::new()));
-        // Claude Code's own figures, for a read of its account in use that
-        // failed: looked up before the state is locked.
-        let mut live = None;
-        if let Ok(Ok(read)) = &read_now {
-            // Recording a plan the read names is a change like any other.
-            let state = app.state::<AppState>();
-            let _op = state.ops.lock();
-            engine().record_plans(read);
-            let in_use = in_use_name(ProviderId::ClaudeCode);
-            if duty::live_wanted(read, in_use.as_deref()) {
-                live = pitstop_core::claude_live::load(&host(), now()).map(|r| (in_use, r));
-            }
-        }
-        let plan = {
-            let state = app.state::<AppState>();
-            let Ok(mut inner) = state.inner.lock() else {
-                return;
-            };
-            if let Ok(Ok(usage)) = read_now {
-                let usage = inner.renewals.mark_refused(usage);
-                let wanted = live
-                    .as_ref()
-                    .is_some_and(|(in_use, _)| duty::live_wanted(&usage, in_use.as_deref()));
-                let (mut usage, updated_at) =
-                    duty::merge_read(&inner.usage, inner.updated_at, usage, now());
-                let updated_at = match &live {
-                    Some((in_use, reading)) => duty::with_live_limits(
-                        &mut usage,
-                        wanted,
-                        in_use.as_deref(),
-                        Some(reading),
-                        updated_at,
-                    ),
-                    None => updated_at,
-                };
-                inner.usage = usage;
-                inner.updated_at = updated_at;
-            }
-            inner.reads.ended(now())
-        };
-        refresh(&app);
-        crate::telemetry::after_read(&app);
-        follow(&app, plan);
-        run_duties(&app);
+        let state = app.state::<AppState>();
+        let again = state.pass(|| {
+            refresh(&app);
+            // Whatever becomes of a renewal, who can be read is.
+            let mut renewed = true;
+            state.guarded(|| renewed = renew_parked(&app));
+            read_each(&app, ask, renewed);
+            settle(&app);
+        });
+        end_pass(&app, again);
     });
+}
+
+/// Ask about every account it is worth asking about, and show each answer as
+/// it comes: the first at once, the others a few at a time. `renewed` is
+/// false when renewing the parked logins first had to be put off.
+fn read_each(app: &AppHandle, ask: Ask, renewed: bool) {
+    let plan = {
+        let state = app.state::<AppState>();
+        let Ok(mut inner) = state.inner.lock() else {
+            return;
+        };
+        let accounts = inner.accounts();
+        let plan = inner.tracker.plan(ask, &accounts, now());
+        if !renewed {
+            inner.tracker.renewals_put_off(&accounts);
+        }
+        plan
+    };
+    std::thread::scope(|scope| {
+        // Told by the requests' own threads, which never wait on the state.
+        // `tell` goes when the last has answered, and the showing with it.
+        let (tell, told) = mpsc::channel();
+        scope.spawn(move || {
+            in_batches(&told, SHOW_EVERY, |answers| {
+                take_in(app, answers);
+                refresh(app);
+            });
+        });
+        let _ = engine().usage_each(
+            &Http::new(),
+            &|provider, name| plan.wants(provider, name),
+            &|usage, asked| {
+                let at = now();
+                let _ = tell.send(Answer { usage, asked, at });
+            },
+        );
+    });
+}
+
+/// Hand what comes through `told` to `show` until it closes: the first as
+/// soon as it comes, and what came meanwhile together, once `pause` has
+/// passed.
+fn in_batches<T>(told: &Receiver<T>, pause: Duration, mut show: impl FnMut(Vec<T>)) {
+    let mut shown: Option<Instant> = None;
+    while let Ok(first) = told.recv() {
+        if let Some(at) = shown {
+            std::thread::sleep(pause.saturating_sub(at.elapsed()));
+        }
+        show(std::iter::once(first).chain(told.try_iter()).collect());
+        shown = Some(Instant::now());
+    }
+}
+
+/// What a pass leaves once its answers are in: the plans they name are
+/// recorded, and accounts removed from the command line are forgotten. With a
+/// change under way both are left to the next pass, whose answers name the
+/// plans again.
+fn settle(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    // Recording a plan is a change like any other, and none by the app comes
+    // between the look at who there is and forgetting who isn't.
+    let Some(_op) = state.ops_if_free() else {
+        return;
+    };
+    let read = match state.inner.lock() {
+        Ok(inner) => inner.tracker.read_this_pass(),
+        Err(_) => return,
+    };
+    let engine = engine();
+    engine.record_plans(&read);
+    if let Ok(known) = engine.state() {
+        track(app, |tracker| tracker.keep_only(&ids_of(&known)));
+    }
+}
+
+/// A pass is over: does what it was made for. Shows it, follows it with the
+/// one asked for meanwhile, `again`, and acts on it.
+fn end_pass(app: &AppHandle, again: Option<Ask>) {
+    refresh(app);
+    crate::telemetry::after_read(app);
+    if let Some(again) = again {
+        ask(app, again);
+    }
+    run_duties(app);
 }
 
 // ---------- duties: automatic switch, run-out notices, warm-ups ----------
@@ -475,16 +666,12 @@ fn duties(app: &AppHandle) {
     let Some(snapshot) = snapshot(app) else {
         return;
     };
-    if snapshot.reading || snapshot.updated_at.is_none() {
+    let Some(trusted) = model::to_act_on(&snapshot, now()) else {
         return;
-    }
+    };
     let host = host();
     let settings = settings::load(&host);
     let lang = Lang::resolve(settings.language.as_deref());
-    let claude = snapshot
-        .tools
-        .iter()
-        .find(|t| t.id == ProviderId::ClaudeCode.as_str());
 
     if settings.auto_switch {
         // Limits the user switched to an account at, by hand: left alone.
@@ -499,7 +686,7 @@ fn duties(app: &AppHandle) {
             });
             held.unwrap_or_default()
         };
-        let plan = claude.and_then(|tool| {
+        let plan = claude_in(&trusted).and_then(|tool| {
             duty::switch_target_holding(
                 tool,
                 settings.auto_switch_at,
@@ -507,16 +694,24 @@ fn duties(app: &AppHandle) {
                 &held,
                 now(),
             )
-            .or_else(|| early_plan(app, &host, &snapshot, &settings, tool))
+            .or_else(|| early_plan(app, &host, &settings, tool))
         });
         if let Some(plan) = plan {
             auto_switch(app, &host, lang, &plan);
         }
     }
-    notices(app, &host, &snapshot, &settings, lang, claude);
-    if let Some(tool) = claude {
-        warm_ups(app, &host, &settings, tool);
+    notices(app, &host, &trusted, &settings, lang);
+    // A warm-up goes by the numbers shown, however old: a period that was
+    // still running is still running, and one past its reset is over.
+    if let Some(shown) = claude_in(&snapshot.tools) {
+        warm_ups(app, &host, &settings, shown);
     }
+}
+
+fn claude_in(tools: &[model::ToolView]) -> Option<&model::ToolView> {
+    tools
+        .iter()
+        .find(|t| t.id == ProviderId::ClaudeCode.as_str())
 }
 
 /// One notification to post, and the key that keeps it from coming again.
@@ -530,19 +725,19 @@ struct Post {
     tap: Act,
 }
 
-/// The notifications the last reading calls for, each posted once, also
-/// across restarts: an account in use out of a limit, or at the share of one
-/// for a tool not switched by itself, another account whose week resets
-/// first, and a login the service no longer takes.
+/// The notifications `tools`, as far as they are trusted, call for, each
+/// posted once, also across restarts: an account in use out of a limit, or at
+/// the share of one for a tool not switched by itself, another account whose
+/// week resets first, and a login the service no longer takes.
 fn notices(
     app: &AppHandle,
     host: &RealHost,
-    snapshot: &Snapshot,
+    tools: &[model::ToolView],
     settings: &settings::Settings,
     lang: Lang,
-    claude: Option<&model::ToolView>,
 ) {
     let at = now();
+    let suggestions = model::suggestions(tools, settings.use_first, at);
     let state = app.state::<AppState>();
     // What was posted is read under the lock; the rest is judged without it.
     let (sent, notified) = {
@@ -562,7 +757,7 @@ fn notices(
     let mut posts = Vec::new();
 
     if settings.notify_run_out {
-        for notice in duty::run_out_notices(&snapshot.tools, &snapshot.suggestions, &sent, at) {
+        for notice in duty::run_out_notices(tools, &suggestions, &sent, at) {
             let Ok(provider) = ProviderId::parse(notice.provider) else {
                 continue;
             };
@@ -585,8 +780,8 @@ fn notices(
 
     if settings.notify_near {
         for notice in duty::near_notices(
-            &snapshot.tools,
-            &snapshot.suggestions,
+            tools,
+            &suggestions,
             settings.auto_switch_at,
             settings.use_first,
             settings.auto_switch,
@@ -629,7 +824,7 @@ fn notices(
         if !settings.auto_switch && settings.use_first == duty::UseFirst::ResetsSoonest {
             // Only the account that comes first; once offered, not again
             // (its key is in `sent`), and no other in its place.
-            let plan = claude.and_then(|tool| early_plan(app, host, snapshot, settings, tool));
+            let plan = claude_in(tools).and_then(|tool| early_plan(app, host, settings, tool));
             if let Some((plan, early)) = plan.and_then(|p| p.early.map(|e| (p, e))) {
                 let key = duty::resets_first_key(&plan.to, early.to_resets);
                 if !sent.contains(&key) {
@@ -659,9 +854,9 @@ fn notices(
 
     // A refused login is news whatever else is chosen: until it is signed
     // in again, the account can't be switched to.
-    let (refused, mut mended) = duty::sign_in_notices(&snapshot.tools, &notified);
+    let (refused, mut mended) = duty::sign_in_notices(tools, &notified);
     // A balance topped up since it ran out may run out again.
-    let refilled = duty::refilled(&snapshot.tools, &sent, settings.auto_switch_at);
+    let refilled = duty::refilled(tools, &sent, settings.auto_switch_at);
     mended.extend(refilled.iter().cloned());
     for (provider, name) in refused {
         let Ok(pid) = ProviderId::parse(provider) else {
@@ -713,13 +908,13 @@ fn notices(
 }
 
 /// A switch before the threshold to the account whose week resets first,
-/// when that order is chosen: only on a recent reading, not within a few
-/// minutes of any switch, from here or from the command line, and never away
-/// from an account the user switched to by hand this week.
+/// when that order is chosen: only on a reading of the account in use still
+/// trusted in `tool`, not within a few minutes of any switch, from here or
+/// from the command line, and never away from an account the user switched to
+/// by hand this week.
 fn early_plan(
     app: &AppHandle,
     host: &RealHost,
-    snapshot: &Snapshot,
     settings: &settings::Settings,
     tool: &model::ToolView,
 ) -> Option<duty::SwitchPlan> {
@@ -727,12 +922,6 @@ fn early_plan(
         return None;
     }
     let at = now();
-    if !snapshot
-        .updated_at
-        .is_some_and(|read| at - read <= duty::KEEP_GOOD_FOR)
-    {
-        return None;
-    }
     // The log, and this run's switches should the log have missed any.
     let mut log = activity::recent(host, activity::KEEP).unwrap_or_default();
     {
@@ -896,7 +1085,8 @@ fn warm_ups(
     // Found only when an account is due: on macOS a look starts a login shell.
     let mut tools: Option<(Option<std::path::PathBuf>, Vec<std::path::PathBuf>)> = None;
     let mut judged = Vec::new();
-    let mut started_any = false;
+    // Those whose limits a warm-up may have changed.
+    let mut warmed_up = Vec::new();
     for account in &tool.accounts {
         if !settings.warm_up.contains(&account.name) {
             continue;
@@ -954,7 +1144,12 @@ fn warm_ups(
                     let still_parked = engine().state().is_ok_and(|s| {
                         s.active.get(ProviderId::ClaudeCode.as_str()) != Some(&account.name)
                     });
-                    still_parked.then(|| warm::run_parked(host, &account.name, program, search))
+                    let id = (ProviderId::ClaudeCode, account.name.clone());
+                    still_parked.then(|| {
+                        state.lend(&id, || {
+                            warm::run_parked(host, &account.name, program, search)
+                        })
+                    })
                 };
                 let Some(outcome) = outcome else {
                     let unchanged = WarmState {
@@ -967,7 +1162,9 @@ fn warm_ups(
                     continue;
                 };
                 // A parked login may be renewed even when the warm-up failed.
-                started_any |= outcome.is_ok() || !in_use;
+                if outcome.is_ok() || !in_use {
+                    warmed_up.push(account.name.clone());
+                }
                 log(
                     host,
                     Entry::new(now(), verb::WARM_UP, By::App)
@@ -1019,45 +1216,10 @@ fn warm_ups(
         };
     }
     refresh(app);
-    if started_any {
-        read_usage(app);
+    if !warmed_up.is_empty() {
+        let names = warmed_up.iter().map(String::as_str);
+        ask_soon(app, ProviderId::ClaudeCode, names);
     }
-}
-
-/// Seconds until the next usage read, judged from the resets the last
-/// reading knows of (they stay where they are whatever the new one says).
-fn next_read_wait(app: &AppHandle) -> u64 {
-    use pitstop_core::usage::{UsageReport, NETWORK};
-    let state = app.state::<AppState>();
-    let (resets, offline): (Vec<i64>, bool) =
-        state
-            .inner
-            .lock()
-            .map(|inner| {
-                let resets = inner
-                    .usage
-                    .iter()
-                    .filter_map(|u| match &u.report {
-                        UsageReport::Ok(usage) => {
-                            Some(usage.windows.iter().filter_map(|w| w.resets_at))
-                        }
-                        _ => None,
-                    })
-                    .flatten()
-                    .collect();
-                // No reading came back and some failed for want of a network, as
-                // when the app starts at login before Wi-Fi is up.
-                let offline = !inner.usage.iter().any(|u| matches!(u.report, UsageReport::Ok(_)))
-                && inner.usage.iter().any(
-                    |u| matches!(&u.report, UsageReport::Failed(why) if why.starts_with(NETWORK)),
-                );
-                (resets, offline)
-            })
-            .unwrap_or_default();
-    if offline {
-        return duty::READ_OFFLINE as u64;
-    }
-    duty::next_read_after(resets.into_iter(), now()).max(1) as u64
 }
 
 /// Look for each tool not found yet (all of them the first time), so one
@@ -1105,8 +1267,8 @@ pub fn look_for_tools(app: &AppHandle, now: bool) -> bool {
     turned_up
 }
 
-/// Look for the tools once, read usage now, again shortly after each limit
-/// resets, and at least every five minutes.
+/// Look for the tools once, and from then on ask for each account's usage as
+/// its turn comes and do what the app does by itself.
 pub fn start_background(app: &AppHandle) {
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -1123,8 +1285,8 @@ pub fn start_background(app: &AppHandle) {
 
     let handle = app.clone();
     std::thread::spawn(move || loop {
-        read_usage(&handle);
-        std::thread::sleep(Duration::from_secs(next_read_wait(&handle)));
+        handle.state::<AppState>().guarded(|| tick(&handle));
+        std::thread::sleep(TICK_EVERY);
     });
 
     let handle = app.clone();
@@ -1179,4 +1341,103 @@ pub fn open_dialog(app: &AppHandle, kind: &str, provider: Option<&str>, name: Op
         "open-dialog",
         serde_json::json!({ "kind": kind, "provider": provider, "name": name }),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pass_takes_its_turn_at_the_logins_only_when_no_change_is_under_way() {
+        let state = AppState::default();
+        let warm_up = state.ops.lock();
+        assert!(state.ops_if_free().is_none(), "it goes on without waiting");
+        drop(warm_up);
+        let op = state.ops_if_free();
+        assert!(op.is_some());
+        assert!(
+            state.ops_if_free().is_none(),
+            "and keeps changes out itself"
+        );
+        drop(op);
+        // One that fell over is not taken for one still under way.
+        let fell_over = catch_unwind(AssertUnwindSafe(|| {
+            let _op = state.ops.lock();
+            panic!("a warm-up fell over");
+        }));
+        assert!(fell_over.is_err() && state.ops.is_poisoned());
+        assert!(state.ops_if_free().is_some());
+    }
+
+    fn ben1() -> Account {
+        Account {
+            id: (ProviderId::ClaudeCode, "ben1".into()),
+            in_use: true,
+        }
+    }
+
+    #[test]
+    fn a_pass_is_over_however_it_ended_and_what_was_asked_for_meanwhile_follows() {
+        let state = AppState::default();
+        let ask = |ask| state.inner.lock().unwrap().tracker.ask(ask, &[ben1()], 1);
+        let reading = || state.inner.lock().unwrap().tracker.reading();
+        assert!(ask(Ask::Tick));
+        assert_eq!(state.pass(|| assert!(reading())), None);
+        assert!(!reading());
+
+        // One that falls over, even with the state in its hands.
+        assert!(ask(Ask::Hand));
+        let again = state.pass(|| {
+            assert!(!ask(Ask::Look));
+            let _inner = state.inner.lock();
+            panic!("a pass fell over");
+        });
+        assert_eq!(again, Some(Ask::Look));
+        assert!(!reading(), "or the window says so for ever");
+        assert!(ask(Ask::Hand));
+    }
+
+    #[test]
+    fn a_login_is_lent_for_as_long_as_its_warm_up_takes_however_that_ends() {
+        let state = AppState::default();
+        // Never read, so it is worth a pass unless its login is lent.
+        let worth_a_pass = || {
+            let mut tracker = state.inner.lock().unwrap().tracker.clone();
+            tracker.ask(Ask::Tick, &[ben1()], 1)
+        };
+        assert!(worth_a_pass());
+        let while_lent = state.lend(&ben1().id, worth_a_pass);
+        assert!(!while_lent);
+        assert!(worth_a_pass());
+
+        state.guarded(|| {
+            state.lend(&ben1().id, || {
+                let _inner = state.inner.lock();
+                panic!("a warm-up fell over");
+            })
+        });
+        assert!(worth_a_pass());
+    }
+
+    #[test]
+    fn answers_show_as_they_come_the_first_at_once_and_the_rest_a_few_at_a_time() {
+        let (tell, told) = mpsc::channel();
+        let mut batches: Vec<(Duration, Vec<i32>)> = Vec::new();
+        let pause = Duration::from_millis(80);
+        let start = Instant::now();
+        tell.send(1).unwrap();
+        // The sender goes with the last of them, and the showing with it.
+        let mut tell = Some(tell);
+        in_batches(&told, pause, |answers| {
+            batches.push((start.elapsed(), answers));
+            // Four more come while the first is being shown.
+            if let Some(tell) = tell.take() {
+                (2..=5).for_each(|n| tell.send(n).unwrap());
+            }
+        });
+        let shown: Vec<_> = batches.iter().map(|(_, b)| b.clone()).collect();
+        assert_eq!(shown, [vec![1], vec![2, 3, 4, 5]]);
+        assert!(batches[0].0 < pause, "the first waits for nothing");
+        assert!(batches[1].0 >= pause);
+    }
 }

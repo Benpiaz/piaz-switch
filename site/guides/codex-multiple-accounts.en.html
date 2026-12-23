@@ -40,7 +40,7 @@
 
 <h2>How do you see each Codex account's limits?</h2>
 <p>OpenAI's <a href="https://learn.chatgpt.com/docs/pricing" target="_blank" rel="noopener">Codex pricing page</a> explains that your ChatGPT plan includes a usage allowance. On Plus and Standard Business it is counted per five-hour period (the page says Pro currently has no five-hour limit), and weekly limits may also apply. How much you can send depends on the plan and the model. Inside a Codex CLI session, <code>/status</code> shows your remaining limits, and the page points to your usage dashboard for current limits and reset times.</p>
-<p>That shows one account at a time. Piaz Switch shows every account's limits, 5-hour and weekly, in one list: the share used, when each limit resets, and whether you are ahead of or behind an even pace. It reads them from ChatGPT's usage endpoint with each account's own login, when it starts, when you click <strong>Refresh</strong>, after a switch, and every 5 minutes.</p>
+<p>That shows one account at a time. Piaz Switch shows every account's limits, 5-hour and weekly, in one list: the share used, when each limit resets, and whether you are ahead of or behind an even pace. It reads them from ChatGPT's usage endpoint with each account's own login, when you click <strong>Refresh</strong>, after a switch, shortly after a limit resets, and by itself every 3 minutes for the account in use and every 10 for the others, less often for a while when reads are turned away.</p>
 <ul>
   <li>An account nobody has used yet says <strong>not started</strong>: its period, and its reset, begin with the first use.</li>
   <li>A parked Codex account whose access token has lapsed shows as expired instead of its limits, until you switch to it (see above).</li>

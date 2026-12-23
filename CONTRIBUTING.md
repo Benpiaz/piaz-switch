@@ -41,6 +41,7 @@ Before opening a pull request, run what CI runs:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+node --test "crates/pitstop-app/ui-test/*.test.mjs"   # Node 22 or later
 ```
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)

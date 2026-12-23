@@ -308,8 +308,20 @@ piaz-switch schedule install   # do that once a day (also: uninstall, status)
 Piaz Switch shows each account's limits — percent used and time until reset. It reads
 Claude Code's from Anthropic's usage endpoint (the one Claude Code's `/usage` uses)
 and Codex's from ChatGPT's (`/backend-api/wham/usage`), with the live token of the
-account in use or a parked account's vault copy. The app refreshes it on start, on
-**Refresh**, after a switch, and every 5 minutes.
+account in use or a parked account's vault copy. The app reads usage by itself every
+3 minutes for the account in use and every 10 for the others, and also on **Refresh**,
+after a switch and shortly after a limit resets. After a restart it shows the last
+run's numbers and reads only the accounts whose turn has come.
+
+When a service turns an account's reads away, or there's no network, that account's
+last numbers stay on screen with the time they were read, for up to a day, also after
+a restart (all but a DeepSeek balance, which isn't written down). Once turned away,
+that account is read less often for a while, down to every 15 minutes in use and every
+30 parked. **Refresh** reads it again from two minutes after it was turned away; only a
+time the service itself names, up to 6 hours, holds back Refresh too. A restart changes
+none of this, and the other accounts are read as usual.
+`piaz-switch list` shows the app's last numbers too, with their time, for an account
+it can't read.
 
 Cursor's comes from the endpoint Cursor's own usage panel reads
 (`DashboardService/GetCurrentPeriodUsage`): the share of the plan used this period,
@@ -329,8 +341,8 @@ parked copy are not changed by a read.
 
 Anthropic's usage endpoint turns reads away now and then. With Piaz Switch as
 Claude Code's status line, the 5-hour and weekly limits Claude Code reports there
-stand in for a read of the account in use that was turned away, once they are
-surely that account's (their weekly reset is its own).
+show for the account in use as they come, between reads and in place of one that was
+turned away, once they are surely that account's (their weekly reset is its own).
 
 Piaz Switch never refreshes the login a tool is using: renewing rotates the refresh
 token, and two holders renewing one chain breaks it for both. A parked Claude Code

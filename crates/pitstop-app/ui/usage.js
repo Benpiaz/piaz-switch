@@ -57,7 +57,7 @@ async function loadUsage() {
 /** Refresh, as the toolbar button and Ctrl/⌘R do: the logs and the limits. */
 function refreshUsage() {
   loadUsage();
-  invoke("refresh", { usage: true });
+  invoke("refresh", { usage: "hand" });
 }
 
 function usageView() {
@@ -617,7 +617,7 @@ function renderLimits(moves) {
             const needsSignIn = account.usage && account.usage.status === "unauthorized";
             return h(
               "div",
-              { class: "row" + (account.inUse ? " in-use" : "") + (needsSignIn ? " attention" : "") },
+              { class: rowClass(account, needsSignIn) },
               h("div", { class: "avatar", "aria-hidden": "true" }, icon(needsSignIn ? "warning" : "user")),
               h(
                 "div",

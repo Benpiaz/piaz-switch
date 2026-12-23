@@ -1,6 +1,10 @@
 //! The tray menu's words, in English and Vietnamese. The window's own words
 //! live in `ui/i18n.js`; the two say the same things the same way.
 
+use std::fmt::Display;
+
+use chrono::{DateTime, TimeZone};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
     En,
@@ -110,6 +114,30 @@ impl Lang {
         match self {
             Lang::En => format!("Updated {time}"),
             Lang::Vi => format!("Cập nhật lúc {time}"),
+        }
+    }
+
+    /// A past moment on the clock `now` is on, `23:58`: with its day when that
+    /// isn't today, worded as in the window (`timeYesterday`, `timeOnDay`).
+    pub fn time_of<Tz: TimeZone>(self, at: &DateTime<Tz>, now: &DateTime<Tz>) -> String
+    where
+        Tz::Offset: Display,
+    {
+        let shape = match (self, (now.date_naive() - at.date_naive()).num_days()) {
+            (_, ..=0) => "%H:%M",
+            (Lang::En, 1) => "yesterday %H:%M",
+            (Lang::Vi, 1) => "%H:%M hôm qua",
+            (Lang::En, _) => "%-d %b %H:%M",
+            (Lang::Vi, _) => "%H:%M ngày %-d/%-m",
+        };
+        at.format(shape).to_string()
+    }
+
+    /// A line of numbers that are old, with the time they were read.
+    pub fn as_of(self, line: &str, time: &str) -> String {
+        match self {
+            Lang::En => format!("{line}, as of {time}"),
+            Lang::Vi => format!("{line}, lúc {time}"),
         }
     }
 
@@ -384,17 +412,18 @@ impl Lang {
         self.pick("Needs attention", "Cần xem lại")
     }
 
-    /// An account's limits in the tooltip: `5-hour 42% used, weekly 12%`;
-    /// none when it has none.
-    pub fn tip_usage(self, parts: &[(String, f64)]) -> Option<String> {
+    /// An account's limits in the tooltip: `5-hour 42% used, weekly 12%`, or
+    /// `~42%` where they are `old`; none when it has none.
+    pub fn tip_usage(self, parts: &[(String, f64)], old: bool) -> Option<String> {
+        let about = if old { "~" } else { "" };
         let (first, rest) = parts.split_first()?;
         let first = match self {
-            Lang::En => format!("{} {:.0}% used", first.0, first.1),
-            Lang::Vi => format!("đã dùng {} {:.0}%", first.0, first.1),
+            Lang::En => format!("{} {about}{:.0}% used", first.0, first.1),
+            Lang::Vi => format!("đã dùng {} {about}{:.0}%", first.0, first.1),
         };
         Some(
             std::iter::once(first)
-                .chain(rest.iter().map(|(w, p)| format!("{w} {p:.0}%")))
+                .chain(rest.iter().map(|(w, p)| format!("{w} {about}{p:.0}%")))
                 .collect::<Vec<_>>()
                 .join(", "),
         )
@@ -499,6 +528,28 @@ pub fn duration(secs: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_of_another_day_says_so_as_the_window_does() {
+        use chrono::{FixedOffset, TimeZone};
+        // 14:30 on 23 December 2026, in Hanoi.
+        let hanoi = FixedOffset::east_opt(7 * 3600).unwrap();
+        let now = hanoi.with_ymd_and_hms(2026, 12, 23, 14, 30, 0).unwrap();
+        let said = |day, hour, minute| {
+            let at = hanoi
+                .with_ymd_and_hms(2026, 12, day, hour, minute, 0)
+                .unwrap();
+            (Lang::En.time_of(&at, &now), Lang::Vi.time_of(&at, &now))
+        };
+        let both = |en: &str, vi: &str| (en.to_owned(), vi.to_owned());
+        assert_eq!(said(23, 12, 5), both("12:05", "12:05"));
+        // Midnight here turns the day over, not Greenwich's seven hours on.
+        assert_eq!(said(23, 0, 1), both("00:01", "00:01"));
+        assert_eq!(said(22, 23, 50), both("yesterday 23:50", "23:50 hôm qua"));
+        assert_eq!(said(9, 7, 5), both("9 Dec 07:05", "07:05 ngày 9/12"));
+        // A clock set back since leaves a time that is still to come.
+        assert_eq!(said(24, 7, 5), both("07:05", "07:05"));
+    }
 
     #[test]
     fn a_jump_list_switch_t3_code_cannot_take_says_what_to_do_in_both_languages() {

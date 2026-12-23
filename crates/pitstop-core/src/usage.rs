@@ -94,10 +94,19 @@ pub enum UsageReport {
     /// Anthropic refused the token (revoked or signed out elsewhere), or the
     /// login holds nothing that renews any more.
     Unauthorized,
+    /// The service turned the read away for coming too often: nothing is
+    /// wrong with the login, and a later read goes through.
+    RateLimited {
+        /// How many seconds the service asked to be left alone for, where it
+        /// said. Whoever asks again adds them to the clock: it is as large
+        /// as the service cared to make it.
+        retry_after: Option<i64>,
+    },
     Failed(String),
 }
 
-/// What a read the service turned away for coming too often came to.
+/// How a request turned away for coming too often reads in words: a usage
+/// read's summary, and why a renewal failed.
 pub const RATE_LIMITED: &str = "rate limited, try again later";
 
 /// How a read that never got an answer (offline, a stalled connection)
@@ -111,10 +120,17 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const BRIEF_TIMEOUT: Duration = Duration::from_secs(5);
 /// The pause before the one retry of a read that got no answer.
 const RETRY_AFTER: Duration = Duration::from_secs(2);
+/// How far apart one read's requests to the same service start.
+const READ_GAP: Duration = Duration::from_millis(300);
 
 #[derive(Debug)]
 pub enum FetchError {
     Unauthorized,
+    /// The service answered 429, with how many seconds it asked to be left
+    /// alone for, where it said.
+    RateLimited {
+        retry_after: Option<i64>,
+    },
     Other(String),
 }
 
@@ -143,6 +159,11 @@ pub trait UsageApi: Sync {
     /// [`crate::agy_usage`]). A login agy says to sign in again with is
     /// [`FetchError::Unauthorized`].
     fn agy(&self, login: &[u8]) -> Result<Value, FetchError>;
+    /// How far apart the requests of one read to the same service start, so
+    /// several accounts don't knock all at once. They still overlap.
+    fn gap(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 /// Anthropic and OpenAI over the network; Antigravity in T3 Code through
@@ -152,30 +173,36 @@ pub struct Http {
     /// Whether agy may be run: not for a request someone is waiting on,
     /// which agy, at about five seconds a read, would outlast.
     runs_agy: bool,
+    /// See [`UsageApi::gap`].
+    gap: Duration,
 }
 
-/// What a read of Antigravity in T3 Code made in a hurry (a switch waiting
-/// on it) comes to: agy is not run, and the last reading stands in.
+/// What a read of Antigravity in T3 Code asked for with [`Http::brief`] comes
+/// to: agy is not run for it.
 pub const AGY_NOT_IN_A_HURRY: &str = "agy is not run for a quick read";
 
 impl Http {
     pub fn new() -> Self {
-        Self::timing_out_after(READ_TIMEOUT, true)
+        Self::timing_out_after(READ_TIMEOUT, true, READ_GAP)
     }
 
-    /// For a request someone is waiting on: given up on sooner, and agy is
-    /// not run for it.
+    /// For a request someone is waiting on: given up on sooner, agy is not
+    /// run for it, and it waits behind no other.
     pub fn brief() -> Self {
-        Self::timing_out_after(BRIEF_TIMEOUT, false)
+        Self::timing_out_after(BRIEF_TIMEOUT, false, Duration::ZERO)
     }
 
-    fn timing_out_after(timeout: Duration, runs_agy: bool) -> Self {
+    fn timing_out_after(timeout: Duration, runs_agy: bool, gap: Duration) -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(timeout))
             .http_status_as_error(false)
             .build()
             .into();
-        Self { agent, runs_agy }
+        Self {
+            agent,
+            runs_agy,
+            gap,
+        }
     }
 }
 
@@ -185,8 +212,20 @@ impl Default for Http {
     }
 }
 
-/// Both services answer usage the same way: JSON on 200, a refusal on
-/// 401/403.
+/// The seconds a `Retry-After` header asks to be left alone for. None when it
+/// names none to wait out: missing, a date, or `0`, which Anthropic is
+/// reported to send while it goes on turning reads away.
+fn retry_after(header: Option<&str>) -> Option<i64> {
+    let seconds = header?.trim();
+    // Digits alone: a sign parses, and no service means one.
+    if !seconds.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    seconds.parse().ok().filter(|s| *s > 0)
+}
+
+/// Every service answers usage the same way: JSON on 200, a refusal on
+/// 401/403, turned away for coming too often on 429.
 fn answer(
     response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
     service: &str,
@@ -202,7 +241,14 @@ fn answer(
                 .map_err(|e| FetchError::Other(format!("unreadable answer: {e}")))
         }
         401 | 403 => Err(FetchError::Unauthorized),
-        429 => Err(FetchError::Other(RATE_LIMITED.into())),
+        429 => Err(FetchError::RateLimited {
+            retry_after: retry_after(
+                response
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|value| value.to_str().ok()),
+            ),
+        }),
         status => Err(FetchError::Other(format!("{service} answered {status}"))),
     }
 }
@@ -302,6 +348,10 @@ impl UsageApi for Http {
         let home = dirs::home_dir()
             .ok_or_else(|| FetchError::Other(crate::agy_usage::NOT_FOUND.into()))?;
         crate::agy_usage::read(&home, login)
+    }
+
+    fn gap(&self) -> Duration {
+        self.gap
     }
 
     /// Asked once, never twice: an answer lost on the way back may already
@@ -752,8 +802,7 @@ pub fn deepseek_report(result: Result<Value, FetchError>) -> UsageReport {
             || UsageReport::Failed("DeepSeek sent no balance".into()),
             UsageReport::Ok,
         ),
-        Err(FetchError::Unauthorized) => UsageReport::Unauthorized,
-        Err(FetchError::Other(message)) => UsageReport::Failed(message),
+        Err(e) => e.into(),
     }
 }
 
@@ -807,8 +856,7 @@ pub fn grok_report(result: Result<Value, FetchError>) -> UsageReport {
             || UsageReport::Failed("xAI sent no usage".into()),
             UsageReport::Ok,
         ),
-        Err(FetchError::Unauthorized) => UsageReport::Unauthorized,
-        Err(FetchError::Other(message)) => UsageReport::Failed(message),
+        Err(e) => e.into(),
     }
 }
 
@@ -934,16 +982,25 @@ pub(crate) fn agy_report(result: Result<Value, FetchError>) -> UsageReport {
     match result {
         Ok(body) => parse_agy(&body)
             .map_or_else(|| UsageReport::Failed(AGY_NO_USAGE.into()), UsageReport::Ok),
-        Err(FetchError::Unauthorized) => UsageReport::Unauthorized,
-        Err(FetchError::Other(message)) => UsageReport::Failed(message),
+        Err(e) => e.into(),
     }
 }
 
 fn report(result: Result<Value, FetchError>, parse: fn(&Value) -> Usage) -> UsageReport {
     match result {
         Ok(body) => UsageReport::Ok(parse(&body)),
-        Err(FetchError::Unauthorized) => UsageReport::Unauthorized,
-        Err(FetchError::Other(msg)) => UsageReport::Failed(msg),
+        Err(e) => e.into(),
+    }
+}
+
+/// What a request that brought no usage back came to.
+impl From<FetchError> for UsageReport {
+    fn from(e: FetchError) -> Self {
+        match e {
+            FetchError::Unauthorized => UsageReport::Unauthorized,
+            FetchError::RateLimited { retry_after } => UsageReport::RateLimited { retry_after },
+            FetchError::Other(why) => UsageReport::Failed(why),
+        }
     }
 }
 
@@ -1058,6 +1115,7 @@ impl UsageReport {
             UsageReport::Ok(usage) => usage.summary(now_secs),
             UsageReport::Expired => "token expired — switch to it to refresh".into(),
             UsageReport::Unauthorized => "login no longer accepted — sign in again".into(),
+            UsageReport::RateLimited { .. } => format!("usage unavailable: {RATE_LIMITED}"),
             UsageReport::Failed(msg) => format!("usage unavailable: {msg}"),
         }
     }
@@ -1747,6 +1805,94 @@ mod tests {
         assert!(matches!(claude_token(&login(live), now), Token::Valid(t) if t == "AT"));
     }
 
+    // ---- turned away for coming too often
+
+    #[test]
+    fn a_service_is_left_alone_only_for_the_whole_seconds_it_names() {
+        for (header, seconds) in [
+            (Some("120"), Some(120)),
+            (Some(" 120 "), Some(120)),
+            (Some("1"), Some(1)),
+            // no guide: the next read may well be turned away too
+            (Some("0"), None),
+            (Some("-30"), None),
+            (Some("+30"), None),
+            (Some("1.5"), None),
+            (Some("soon"), None),
+            (Some(""), None),
+            (Some("99999999999999999999"), None),
+            (Some("Wed, 23 Dec 2026 05:55:00 GMT"), None),
+            (None, None),
+        ] {
+            assert_eq!(retry_after(header), seconds, "{header:?}");
+        }
+    }
+
+    fn answered(status: u16, retry_after: Option<&str>) -> Result<Value, FetchError> {
+        let mut response = ureq::http::Response::builder().status(status);
+        if let Some(seconds) = retry_after {
+            response = response.header("Retry-After", seconds);
+        }
+        let body = ureq::Body::builder().data(r#"{"error":{"type":"rate_limit_error"}}"#);
+        answer(Ok(response.body(body).unwrap()), "Anthropic")
+    }
+
+    #[test]
+    fn a_429_is_told_apart_and_keeps_how_long_the_service_asked_for() {
+        assert!(matches!(
+            answered(429, Some("90")),
+            Err(FetchError::RateLimited {
+                retry_after: Some(90)
+            })
+        ));
+        assert!(matches!(
+            answered(429, None),
+            Err(FetchError::RateLimited { retry_after: None })
+        ));
+        // the header says nothing on any other answer
+        assert!(matches!(
+            answered(503, Some("90")),
+            Err(FetchError::Other(why)) if why == "Anthropic answered 503"
+        ));
+        assert!(matches!(
+            answered(401, Some("90")),
+            Err(FetchError::Unauthorized)
+        ));
+    }
+
+    #[test]
+    fn whichever_service_turned_the_read_away_the_report_says_so() {
+        let reports: [fn(Result<Value, FetchError>) -> UsageReport; 6] = [
+            claude_report,
+            codex_report,
+            cursor_report,
+            deepseek_report,
+            grok_report,
+            agy_report,
+        ];
+        for report in reports {
+            let turned_away = report(Err(FetchError::RateLimited {
+                retry_after: Some(60),
+            }));
+            assert_eq!(
+                turned_away,
+                UsageReport::RateLimited {
+                    retry_after: Some(60)
+                }
+            );
+            assert_eq!(
+                turned_away.summary(0),
+                "usage unavailable: rate limited, try again later"
+            );
+        }
+    }
+
+    #[test]
+    fn requests_start_a_little_apart_unless_someone_waits_on_them() {
+        assert_eq!(Http::new().gap(), Duration::from_millis(300));
+        assert_eq!(Http::brief().gap(), Duration::ZERO);
+    }
+
     // ---- Antigravity in T3 Code: `agy usage --json`
 
     /// What agy 1.5.25 answered (2026-12-08), trimmed, every value made up.
@@ -1813,8 +1959,9 @@ mod tests {
         );
     }
 
-    /// A read someone waits on (a switch) would be outlasted by agy: it is
-    /// not run, and the last reading stands in (see `duty::keep_last_good`).
+    /// agy would outlast whoever waits on a quick request (a switch), so it is
+    /// not run for one. None reads usage today: a quick one only asks whose a
+    /// Claude Code login is (`Engine::check_live`).
     #[test]
     fn a_quick_read_never_runs_agy() {
         let login = br#"{"token":{"refresh_token":"fake-refresh"}}"#;
