@@ -50,11 +50,12 @@ pub const UNREADABLE: &str = "agy's answer couldn't be read";
 pub const UNKNOWN_LOGIN: &str = "not a login agy can read limits with";
 
 /// How long one read may take: agy took about five seconds when measured.
-/// Every tool's reading waits for the slowest, so this is kept short.
+/// The other tools' answers don't wait for it, but the next round of reads
+/// does, so this is kept short.
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long agy is not run again after a read of it took too long: reads in
-/// that time answer [`TOOK_TOO_LONG`] at once, so a hung agy holds the other
-/// tools' readings up once, not every round.
+/// that time answer [`TOOK_TOO_LONG`] at once, so a hung agy draws one round
+/// of reads out, not every one.
 pub const PAUSE_AFTER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// How old a usage folder left behind must be before a read removes it: a
 /// read under way has one for under a minute.

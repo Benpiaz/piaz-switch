@@ -14,6 +14,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::app::{self, AppState};
 use crate::model::UiError;
+use crate::pacing::Ask;
 
 /// How long a sign-in may wait for the browser before it is given up.
 const GIVE_UP_AFTER: Duration = Duration::from_secs(15 * 60);
@@ -381,6 +382,12 @@ fn watch(app: &AppHandle, shared: Shared, provider: ProviderId, name: String, ag
         } else {
             engine.add_signed_in(provider, &name, &login).map(|_| ())
         };
+        // No answer still to come was made with this login.
+        match &parked {
+            Ok(()) if again => app::signed_in_again(app, provider, &name),
+            Ok(()) => app::forget_usage(app, provider, &name),
+            Err(_) => {}
+        }
         app::log(
             &app::host(),
             activity::Entry::new(app::now(), what, activity::By::App)
@@ -394,7 +401,7 @@ fn watch(app: &AppHandle, shared: Shared, provider: ProviderId, name: String, ag
         Ok(()) => {
             let _ = app.emit("sign-in", event("done", &said, None));
             app::refresh(app);
-            app::read_usage_now(app);
+            app::ask(app, Ask::Tick);
         }
         Err(error) => {
             let _ = app.emit("sign-in", event("failed", &said, Some(error)));

@@ -147,7 +147,7 @@ pub fn tooltip(snapshot: &Snapshot, lang: Lang) -> String {
                     .into_iter()
                     .map(|w| (lang.window(&w.label), w.percent))
                     .collect();
-                lang.tip_usage(&parts)
+                lang.tip_usage(&parts, account.is_old(snapshot.now))
             }
             Some(UsageView::Expired) => Some(lang.token_expired().to_owned()),
             Some(UsageView::Unauthorized) => Some(lang.needs_sign_in().to_owned()),
@@ -308,6 +308,9 @@ mod tests {
             in_use,
             parked_at: None,
             usage,
+            read_at: None,
+            late: None,
+            next_read_at: None,
         }
     }
 
@@ -468,6 +471,28 @@ mod tests {
         assert_eq!(
             tooltip(&claude_using(42.0, 12.0), Lang::Vi),
             "Piaz Switch\nwork: đã dùng 5 giờ 42%, tuần 12%"
+        );
+    }
+
+    #[test]
+    fn the_tooltip_marks_a_share_read_a_while_ago_as_about_that() {
+        let mut old = claude_using(42.0, 12.0);
+        old.now = 15 * 60;
+        for account in &mut old.tools[0].accounts {
+            account.read_at = Some(0);
+        }
+        assert_eq!(
+            tooltip(&old, Lang::En),
+            "Piaz Switch\nwork: 5-hour 42% used, weekly 12%"
+        );
+        old.now += 1;
+        assert_eq!(
+            tooltip(&old, Lang::En),
+            "Piaz Switch\nwork: 5-hour ~42% used, weekly ~12%"
+        );
+        assert_eq!(
+            tooltip(&old, Lang::Vi),
+            "Piaz Switch\nwork: đã dùng 5 giờ ~42%, tuần ~12%"
         );
     }
 

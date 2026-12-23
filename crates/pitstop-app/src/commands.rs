@@ -9,13 +9,14 @@ use pitstop_core::live::Live;
 use pitstop_core::provider::antigravity_cli;
 use pitstop_core::usage::Http;
 use pitstop_core::{editor, signin, Host, ProviderId};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::app::{self, AppState};
-use crate::model::{Snapshot, UiError};
+use crate::model::{Late, Snapshot, ToolView, UiError, UsageView};
+use crate::pacing::Ask;
 use crate::settings;
 
 type Answer<T> = Result<T, UiError>;
@@ -36,17 +37,40 @@ pub async fn get_snapshot(app: AppHandle) -> Option<Snapshot> {
     blocking(move || app::snapshot(&app)).await
 }
 
-/// Read the accounts again; with `usage`, ask for usage too.
+/// What the window wants of the accounts' usage as it refreshes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UsageAsk {
+    /// Only the accounts are read again.
+    None,
+    /// The window came up: usage too, where it is old enough.
+    Look,
+    /// The user asked for it.
+    Hand,
+}
+
+impl UsageAsk {
+    fn ask(self) -> Option<Ask> {
+        match self {
+            UsageAsk::None => None,
+            UsageAsk::Look => Some(Ask::Look),
+            UsageAsk::Hand => Some(Ask::Hand),
+        }
+    }
+}
+
+/// Read the accounts again, and ask for their usage as `usage` says; whose is
+/// asked for is the app's to decide (see [`crate::pacing`]).
 #[tauri::command]
-pub async fn refresh(app: AppHandle, usage: bool) {
+pub async fn refresh(app: AppHandle, usage: UsageAsk) {
     blocking(move || {
         app::refresh(&app);
         // The window regains focus after the user installs a tool, for one.
         if app::look_for_tools(&app, false) {
             app::refresh(&app);
         }
-        if usage {
-            app::read_usage(&app);
+        if let Some(ask) = usage.ask() {
+            app::ask(&app, ask);
         }
     })
     .await
@@ -111,6 +135,7 @@ pub fn switch(
         restarted: false,
     };
     let state = app.state::<AppState>();
+    let left = app::last_in_use(app, pid);
     let mut restarted = false;
     if let Some(editor) = editor::app(pid) {
         // No editor installed, nothing reads the login: say so before asking
@@ -193,7 +218,8 @@ pub fn switch(
             name,
             replaced,
         } => {
-            app::read_usage(app);
+            // What the one left had used, and the one taken up, is news.
+            app::ask_soon(app, pid, left.as_deref().into_iter().chain([name.as_str()]));
             Switched {
                 switched: true,
                 needs_confirmation: false,
@@ -285,7 +311,11 @@ pub async fn name_account(app: AppHandle, provider: String, name: String) -> Ans
         }
         let enrolled = {
             let _op = state.ops.lock();
-            app::engine().enroll(pid, &name)
+            let enrolled = app::engine().enroll(pid, &name);
+            if enrolled.is_ok() {
+                app::forget_usage(&app, pid, &name);
+            }
+            enrolled
         };
         app::log(
             &app::host(),
@@ -296,7 +326,8 @@ pub async fn name_account(app: AppHandle, provider: String, name: String) -> Ans
         );
         app::refresh(&app);
         enrolled.map_err(|e| UiError::from(&e))?;
-        app::read_usage_now(&app);
+        // Never asked about, so its turn is now.
+        app::ask(&app, Ask::Tick);
         Ok(())
     })
     .await
@@ -314,7 +345,11 @@ pub async fn rename_account(
         let state = app.state::<AppState>();
         let renamed = {
             let _op = state.ops.lock();
-            app::engine().rename(&name, Some(pid), &new_name)
+            let renamed = app::engine().rename(&name, Some(pid), &new_name);
+            if let Ok(account) = &renamed {
+                app::renamed(&app, pid, &name, &account.name);
+            }
+            renamed
         };
         app::log(
             &app::host(),
@@ -325,9 +360,7 @@ pub async fn rename_account(
                 .outcome(&renamed),
         );
         if let Ok(account) = &renamed {
-            // The usage read under the old name belongs to the new one, and so
-            // do its warm-up setting and record.
-            app::rename_usage(&app, pid, &name, &account.name);
+            // Its warm-up setting and record follow it, as its usage did.
             if pid == ProviderId::ClaudeCode {
                 crate::warm::follow_rename(&app::host(), &name, &account.name);
             }
@@ -355,7 +388,11 @@ pub async fn forget_account(app: AppHandle, provider: String, name: String) -> A
                     .into_iter()
                     .find(|a| a.provider == pid && a.name == name)
             });
-            (engine.remove(&name, Some(pid)), was)
+            let removed = engine.remove(&name, Some(pid));
+            if removed.is_ok() {
+                app::forget_usage(&app, pid, &name);
+            }
+            (removed, was)
         };
         app::log(
             &app::host(),
@@ -607,7 +644,7 @@ pub async fn run_diagnostics(app: AppHandle) -> Diagnostics {
             doctor::run(&app::engine(), &found)
         };
         if let Some(snapshot) = app::snapshot(&app) {
-            usage_checks(&snapshot, &mut checks);
+            usage_checks(&snapshot.tools, app::now(), &mut checks);
         }
         let (warnings, failures) = doctor::issues(&checks);
         Diagnostics {
@@ -624,18 +661,17 @@ pub async fn run_diagnostics(app: AppHandle) -> Diagnostics {
 
 /// One check per account whose last usage read needs something done, put
 /// after its tool's other checks.
-fn usage_checks(snapshot: &Snapshot, checks: &mut Vec<Check>) {
-    use crate::model::UsageView;
-    for tool in &snapshot.tools {
+fn usage_checks(tools: &[ToolView], now: i64, checks: &mut Vec<Check>) {
+    for tool in tools {
         for account in &tool.accounts {
-            let (level, finding) = match &account.usage {
-                Some(UsageView::Unauthorized) => (Level::Fail, "refused"),
-                Some(UsageView::Expired) if !account.in_use => (Level::Warn, "expired"),
-                Some(UsageView::Failed {
-                    rate_limited: true, ..
-                }) => (Level::Warn, "rateLimited"),
-                Some(UsageView::Failed { offline: true, .. }) => (Level::Warn, "offline"),
-                Some(UsageView::Failed { .. }) => (Level::Warn, "unread"),
+            let (level, finding) = match (&account.usage, account.failure()) {
+                (Some(UsageView::Unauthorized), _) => (Level::Fail, "refused"),
+                (Some(UsageView::Expired), _) if !account.in_use => (Level::Warn, "expired"),
+                // Recent numbers are no worse for a read that failed since.
+                (Some(UsageView::Ok { .. }), _) if !account.is_old(now) => continue,
+                (_, Some(Late::RateLimited)) => (Level::Warn, "rateLimited"),
+                (_, Some(Late::Offline)) => (Level::Warn, "offline"),
+                (_, Some(Late::Failed)) => (Level::Warn, "unread"),
                 _ => continue,
             };
             let check = Check {
@@ -657,8 +693,94 @@ fn usage_checks(snapshot: &Snapshot, checks: &mut Vec<Check>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{AccountView, LateView, LiveView};
     use pitstop_core::testing::FakeHost;
     use pitstop_core::Error;
+
+    /// As app.js sends them (`invoke("refresh", { usage: … })`).
+    #[test]
+    fn the_window_asks_in_three_words() {
+        let asked = |word: &str| {
+            serde_json::from_value::<UsageAsk>(serde_json::json!(word))
+                .unwrap()
+                .ask()
+        };
+        assert_eq!(asked("none"), None);
+        assert_eq!(asked("look"), Some(Ask::Look));
+        assert_eq!(asked("hand"), Some(Ask::Hand));
+        assert!(serde_json::from_value::<UsageAsk>(serde_json::json!(true)).is_err());
+    }
+
+    #[test]
+    fn a_failed_read_is_a_warning_once_the_numbers_are_missing_or_old() {
+        const NOW: i64 = 1_800_000_000;
+        let account =
+            |name: &str, usage: UsageView, ago: Option<i64>, late: Option<Late>| AccountView {
+                name: name.into(),
+                label: None,
+                plan: None,
+                in_use: false,
+                parked_at: None,
+                usage: Some(usage),
+                read_at: ago.map(|ago| NOW - ago),
+                late: late.map(|why| LateView {
+                    why,
+                    message: String::new(),
+                }),
+                next_read_at: None,
+            };
+        let numbers = || UsageView::Ok {
+            windows: Vec::new(),
+            balance: None,
+        };
+        let failed = |rate_limited, offline| UsageView::Failed {
+            message: String::new(),
+            rate_limited,
+            offline,
+            why: None,
+        };
+        let old = Some(15 * 60 + 1);
+        let tools = [ToolView {
+            id: "claude-code",
+            name: "Claude Code",
+            installed: Some(true),
+            live: LiveView::LoggedOut,
+            accounts: vec![
+                account("read", numbers(), Some(60), None),
+                account("late", numbers(), Some(15 * 60), Some(Late::RateLimited)),
+                account("old", numbers(), old, Some(Late::RateLimited)),
+                account("old-offline", numbers(), old, Some(Late::Offline)),
+                account("old-failed", numbers(), old, Some(Late::Failed)),
+                // The computer slept: nothing went wrong.
+                account("slept", numbers(), old, None),
+                account("none", failed(true, false), None, None),
+                account("none-offline", failed(false, true), None, None),
+                account("none-failed", failed(false, false), None, None),
+                account("refused", UsageView::Unauthorized, None, None),
+                account("lapsed", UsageView::Expired, None, None),
+            ],
+        }];
+        let mut checks = Vec::new();
+        usage_checks(&tools, NOW, &mut checks);
+        let mut found: Vec<_> = checks
+            .iter()
+            .map(|c| (c.subject.as_deref().unwrap(), c.finding.as_str()))
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                ("lapsed", "expired"),
+                ("none", "rateLimited"),
+                ("none-failed", "unread"),
+                ("none-offline", "offline"),
+                ("old", "rateLimited"),
+                ("old-failed", "unread"),
+                ("old-offline", "offline"),
+                ("refused", "refused"),
+            ]
+        );
+    }
 
     fn refused() -> Error {
         Error::InvalidData("Antigravity is not set up in T3 Code on this computer".into())

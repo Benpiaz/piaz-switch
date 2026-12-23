@@ -4,9 +4,11 @@
 
 use std::collections::HashMap;
 
-use pitstop_core::engine::{AccountUsage, Renewal};
+use pitstop_core::engine::Renewal;
 use pitstop_core::usage::UsageReport;
 use pitstop_core::ProviderId;
+
+use crate::pacing::AccountId;
 
 /// How long after a parked login's renewal failed the next is tried.
 pub const RETRY_AFTER: i64 = 10 * 60;
@@ -53,21 +55,43 @@ impl Failures {
         }
     }
 
-    /// `read` where each Claude Code login that can't be renewed shows as one
-    /// to sign in to again, not as one that merely lapsed: no switch or
-    /// warm-up would renew it either.
-    pub fn mark_refused(&self, read: Vec<AccountUsage>) -> Vec<AccountUsage> {
-        read.into_iter()
-            .map(|mut usage| {
-                if usage.provider == ProviderId::ClaudeCode
-                    && usage.report == UsageReport::Expired
-                    && self.0.get(&usage.name).is_some_and(|f| f.refused)
-                {
-                    usage.report = UsageReport::Unauthorized;
-                }
-                usage
-            })
-            .collect()
+    /// `report` of the account `of` as it is, except that a Claude Code login
+    /// that can't be renewed shows as one to sign in to again, not as one
+    /// that merely lapsed: no switch or warm-up would renew it either.
+    pub fn mark_refused(&self, of: &AccountId, report: UsageReport) -> UsageReport {
+        let refused =
+            of.0 == ProviderId::ClaudeCode && self.0.get(&of.1).is_some_and(|f| f.refused);
+        if refused && report == UsageReport::Expired {
+            UsageReport::Unauthorized
+        } else {
+            report
+        }
+    }
+
+    /// What became of `old`'s renewals now belongs to `new`.
+    pub fn rename(&mut self, old: &AccountId, new: &AccountId) {
+        if old.0 != ProviderId::ClaudeCode {
+            return;
+        }
+        if let Some(failure) = self.0.remove(&old.1) {
+            self.0.insert(new.1.clone(), failure);
+        }
+    }
+
+    /// Forget the accounts not in `known`.
+    pub fn keep_only(&mut self, known: &[AccountId]) {
+        self.0.retain(|name, _| {
+            known
+                .iter()
+                .any(|id| id.0 == ProviderId::ClaudeCode && id.1 == *name)
+        });
+    }
+
+    /// `of` is gone, or was signed in to again: its login was never tried.
+    pub fn forget(&mut self, of: &AccountId) {
+        if of.0 == ProviderId::ClaudeCode {
+            self.0.remove(&of.1);
+        }
     }
 }
 
@@ -77,12 +101,10 @@ mod tests {
 
     const NOW: i64 = 1_800_000_000;
 
-    fn read(provider: ProviderId, name: &str, report: UsageReport) -> AccountUsage {
-        AccountUsage {
-            provider,
-            name: name.into(),
-            report,
-        }
+    /// How `name`'s lapsed Claude Code login shows.
+    fn lapsed(failures: &Failures, name: &str) -> UsageReport {
+        let of = (ProviderId::ClaudeCode, name.to_owned());
+        failures.mark_refused(&of, UsageReport::Expired)
     }
 
     #[test]
@@ -116,23 +138,13 @@ mod tests {
             &[("ben2".into(), Renewal::Failed("network: timeout".into()))],
             NOW + RETRY_REFUSED_AFTER,
         );
-        let marked = failures.mark_refused(vec![read(
-            ProviderId::ClaudeCode,
-            "ben2",
-            UsageReport::Expired,
-        )]);
-        assert_eq!(marked[0].report, UsageReport::Unauthorized);
+        assert_eq!(lapsed(&failures, "ben2"), UsageReport::Unauthorized);
 
         failures.note(
             &[("ben2".into(), Renewal::Renewed)],
             NOW + 2 * RETRY_REFUSED_AFTER,
         );
-        let marked = failures.mark_refused(vec![read(
-            ProviderId::ClaudeCode,
-            "ben2",
-            UsageReport::Expired,
-        )]);
-        assert_eq!(marked[0].report, UsageReport::Expired);
+        assert_eq!(lapsed(&failures, "ben2"), UsageReport::Expired);
     }
 
     #[test]
@@ -145,27 +157,42 @@ mod tests {
             ],
             NOW,
         );
-        let marked = failures.mark_refused(vec![
-            read(ProviderId::ClaudeCode, "ben2", UsageReport::Expired),
-            read(ProviderId::ClaudeCode, "ben3", UsageReport::Expired),
-            read(ProviderId::Codex, "ben2", UsageReport::Expired),
-        ]);
-        let reports: Vec<_> = marked.iter().map(|u| &u.report).collect();
+        assert_eq!(lapsed(&failures, "ben2"), UsageReport::Unauthorized);
+        assert_eq!(lapsed(&failures, "ben3"), UsageReport::Expired);
+        // An account of another tool that bears the same name is not it.
+        let codex = (ProviderId::Codex, "ben2".to_owned());
         assert_eq!(
-            reports,
-            [
-                &UsageReport::Unauthorized,
-                &UsageReport::Expired,
-                &UsageReport::Expired
-            ]
+            failures.mark_refused(&codex, UsageReport::Expired),
+            UsageReport::Expired
         );
 
-        // Signed in again since: its new token reads, and that stands.
-        let fresh = failures.mark_refused(vec![read(
-            ProviderId::ClaudeCode,
-            "ben2",
-            UsageReport::Failed("rate limited".into()),
-        )]);
-        assert_eq!(fresh[0].report, UsageReport::Failed("rate limited".into()));
+        // Its token reads after all, and that stands.
+        let turned_away = UsageReport::RateLimited { retry_after: None };
+        let of = (ProviderId::ClaudeCode, "ben2".to_owned());
+        assert_eq!(failures.mark_refused(&of, turned_away.clone()), turned_away);
+    }
+
+    #[test]
+    fn a_refusal_follows_a_rename_and_goes_with_the_login_it_was_of() {
+        let mut failures = Failures::default();
+        failures.note(&[("ben2".into(), Renewal::Refused)], NOW);
+        let of = |provider, name: &str| (provider, name.to_owned());
+        // Codex's account of that name has nothing to do with it.
+        failures.rename(&of(ProviderId::Codex, "ben2"), &of(ProviderId::Codex, "x"));
+        failures.forget(&of(ProviderId::Codex, "ben2"));
+        assert_eq!(lapsed(&failures, "ben2"), UsageReport::Unauthorized);
+
+        failures.rename(
+            &of(ProviderId::ClaudeCode, "ben2"),
+            &of(ProviderId::ClaudeCode, "work"),
+        );
+        assert_eq!(lapsed(&failures, "work"), UsageReport::Unauthorized);
+        assert_eq!(lapsed(&failures, "ben2"), UsageReport::Expired);
+        assert!(!failures.due("work", NOW + 1));
+
+        // Signed in to again: the next time it lapses it is renewed at once.
+        failures.forget(&of(ProviderId::ClaudeCode, "work"));
+        assert_eq!(lapsed(&failures, "work"), UsageReport::Expired);
+        assert!(failures.due("work", NOW + 1));
     }
 }

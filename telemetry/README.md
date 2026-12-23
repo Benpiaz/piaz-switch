@@ -41,8 +41,9 @@ they never disagree:
   reached), how far into a period a limit ran out to the nearest 10%, account counts
   are ranges.
 - **No extra requests.** Quota events come from the usage reads the app already makes
-  (`app::start_read`); switches, additions, renewals and warm-ups from the activity
-  log (`app::log`). Nothing is asked of Anthropic, OpenAI or Cursor for statistics.
+  (`telemetry::after_read`, once a pass over the accounts is over); switches,
+  additions, renewals and warm-ups from the activity log (`app::log`). Nothing is
+  asked of Anthropic, OpenAI or Cursor for statistics.
 - **Kept away from logins.** `crates/pitstop-core/src/telemetry/audit.rs` fails if
   the statistics code mentions the vault, a keychain, a token or the network calls
   made with a login.

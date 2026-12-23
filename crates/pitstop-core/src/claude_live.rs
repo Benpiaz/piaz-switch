@@ -4,10 +4,12 @@
 //!
 //! The usage endpoint turns reads away often, while these figures come with
 //! every reply at no cost. When Claude Code's status line runs
-//! `piaz-switch statusline` (see [`crate::statusline`]), they are kept here;
-//! a read of the account in use that fails then shows them instead (see the
-//! app's `duty::with_live_limits`). They cover only the two overall limits,
-//! so per-model limits still come from the endpoint.
+//! `piaz-switch statusline` (see [`crate::statusline`]), they are kept here.
+//! The app looks for them every few seconds and lays those newer than the
+//! numbers it shows for the account in use over them, whether or not a read
+//! failed; they also stand in for a login found lapsed, never for a refused
+//! one (see the app's `Readings::figures`). They cover only the two overall
+//! limits, so per-model limits still come from the endpoint.
 //!
 //! Whose they are is the hard part: the session doesn't say, and a session
 //! that last spoke to Anthropic before a switch still holds the old account's
@@ -110,7 +112,9 @@ fn limits_of(input: &[u8]) -> Vec<Limit> {
         .collect()
 }
 
-fn same_reset(a: Option<i64>, b: Option<i64>) -> bool {
+/// Whether two readings of a limit are of the same period: they may name its
+/// reset a little apart.
+pub fn same_reset(a: Option<i64>, b: Option<i64>) -> bool {
     matches!((a, b), (Some(a), Some(b)) if (a - b).abs() <= SAME_RESET)
 }
 
@@ -215,6 +219,8 @@ mod tests {
                 length_secs: Some(WEEK),
                 idle: false,
             }],
+            read_at: None,
+            turned_away: None,
         }
     }
 

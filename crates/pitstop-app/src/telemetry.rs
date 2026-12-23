@@ -20,7 +20,7 @@ use tauri::AppHandle;
 
 use crate::app;
 use crate::i18n::Lang;
-use crate::model::{Snapshot, UsageView};
+use crate::model::{Late, Snapshot, ToolView, UsageView};
 use crate::settings;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -187,55 +187,53 @@ fn plan_of(entry: &Entry) -> Option<String> {
         .and_then(|a| a.plan.clone())
 }
 
-/// What a snapshot's usage says: the accounts read, and the reads that
-/// failed, by tool.
-fn seen_of(snapshot: &Snapshot) -> (Vec<quota::Seen>, Vec<(&'static str, ReadFailure)>) {
+/// What `tools` say of usage at `now`: the accounts read just now, and the
+/// reads that failed, by tool. Numbers left standing over a failed read were
+/// counted when they came, and count again only while they are not old.
+fn seen_of(tools: &[ToolView], now: i64) -> (Vec<quota::Seen>, Vec<(&'static str, ReadFailure)>) {
     let mut seen = Vec::new();
     let mut failed = Vec::new();
-    for tool in &snapshot.tools {
+    for tool in tools {
         for account in &tool.accounts {
-            match &account.usage {
-                Some(UsageView::Ok { windows, .. }) => seen.push(quota::Seen {
-                    provider: tool.id.to_owned(),
-                    account: account.name.clone(),
-                    plan: account.plan.clone(),
-                    in_use: account.in_use,
-                    windows: windows
-                        .iter()
-                        .map(|w| quota::SeenWindow {
-                            label: w.label.clone(),
-                            percent: w.percent,
-                            resets_at: w.resets_at,
-                            length_secs: w.length_secs,
-                            idle: w.idle,
-                            quiet: w.quiet,
-                        })
-                        .collect(),
+            let failure = match &account.usage {
+                Some(UsageView::Expired) => Some(ReadFailure::Expired),
+                Some(UsageView::Unauthorized) => Some(ReadFailure::Unauthorized),
+                _ => account.failure().map(|why| match why {
+                    Late::RateLimited => ReadFailure::RateLimited,
+                    Late::Offline => ReadFailure::Offline,
+                    Late::Failed => ReadFailure::Other,
                 }),
-                Some(UsageView::Expired) => failed.push((tool.id, ReadFailure::Expired)),
-                Some(UsageView::Unauthorized) => failed.push((tool.id, ReadFailure::Unauthorized)),
-                Some(UsageView::Failed {
-                    rate_limited,
-                    offline,
-                    ..
-                }) => failed.push((
-                    tool.id,
-                    if *rate_limited {
-                        ReadFailure::RateLimited
-                    } else if *offline {
-                        ReadFailure::Offline
-                    } else {
-                        ReadFailure::Other
-                    },
-                )),
-                None => {}
+            };
+            failed.extend(failure.map(|kind| (tool.id, kind)));
+            let Some(UsageView::Ok { windows, .. }) = &account.usage else {
+                continue;
+            };
+            if account.is_old(now) {
+                continue;
             }
+            seen.push(quota::Seen {
+                provider: tool.id.to_owned(),
+                account: account.name.clone(),
+                plan: account.plan.clone(),
+                in_use: account.in_use,
+                windows: windows
+                    .iter()
+                    .map(|w| quota::SeenWindow {
+                        label: w.label.clone(),
+                        percent: w.percent,
+                        resets_at: w.resets_at,
+                        length_secs: w.length_secs,
+                        idle: w.idle,
+                        quiet: w.quiet,
+                    })
+                    .collect(),
+            });
         }
     }
     (seen, failed)
 }
 
-/// A usage read just ended: quota snapshots, resets and limits reached,
+/// A pass over the accounts just ended: quota snapshots, resets and limits reached,
 /// and failed reads, at most once every few hours each.
 pub fn after_read(app: &AppHandle) {
     let host = app::host();
@@ -246,7 +244,7 @@ pub fn after_read(app: &AppHandle) {
         return;
     };
     let now = app::now();
-    let (seen, failed) = seen_of(&snapshot);
+    let (seen, failed) = seen_of(&snapshot.tools, now);
     let _guard = LOCK.lock();
     // Asked again under the lock: turned off just now leaves nothing behind.
     if !standing(&host).sending() {
@@ -479,6 +477,83 @@ pub async fn telemetry_feature(feature: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{AccountView, LateView};
+
+    const NOW: i64 = 1_800_000_000;
+
+    /// An account whose numbers were read `ago` seconds before [`NOW`], the
+    /// last read since having failed for `late`.
+    fn read(name: &str, ago: i64, late: Option<Late>) -> AccountView {
+        AccountView {
+            name: name.into(),
+            label: None,
+            plan: None,
+            in_use: false,
+            parked_at: None,
+            usage: Some(UsageView::Ok {
+                windows: Vec::new(),
+                balance: None,
+            }),
+            read_at: Some(NOW - ago),
+            late: late.map(|why| LateView {
+                why,
+                message: String::new(),
+            }),
+            next_read_at: None,
+        }
+    }
+
+    fn unread(name: &str, usage: UsageView) -> AccountView {
+        AccountView {
+            usage: Some(usage),
+            read_at: None,
+            ..read(name, 0, None)
+        }
+    }
+
+    #[test]
+    fn only_numbers_just_read_count_as_seen_and_every_failed_read_as_one() {
+        let failed = UsageView::Failed {
+            message: String::new(),
+            rate_limited: false,
+            offline: true,
+            why: None,
+        };
+        let tools = [crate::model::ToolView {
+            id: "claude-code",
+            name: "Claude Code",
+            installed: Some(true),
+            live: crate::model::LiveView::LoggedOut,
+            accounts: vec![
+                read("fresh", 15 * 60, None),
+                read("old", 15 * 60 + 1, None),
+                read("fresh-but-late", 60, Some(Late::RateLimited)),
+                read("old-and-late", 3600, Some(Late::Failed)),
+                unread("refused", UsageView::Unauthorized),
+                unread("lapsed", UsageView::Expired),
+                unread("offline", failed),
+                AccountView {
+                    usage: None,
+                    ..unread("unread", UsageView::Expired)
+                },
+            ],
+        }];
+        let (seen, failed) = seen_of(&tools, NOW);
+        let names: Vec<_> = seen.iter().map(|s| s.account.as_str()).collect();
+        assert_eq!(names, ["fresh", "fresh-but-late"]);
+        let kinds: Vec<_> = failed.iter().map(|(_, kind)| kind.code()).collect();
+        assert_eq!(
+            kinds,
+            [
+                ReadFailure::RateLimited,
+                ReadFailure::Other,
+                ReadFailure::Unauthorized,
+                ReadFailure::Expired,
+                ReadFailure::Offline,
+            ]
+            .map(|kind| kind.code())
+        );
+    }
 
     #[test]
     fn windows_11_is_build_22000_and_later() {

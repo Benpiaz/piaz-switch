@@ -14,12 +14,15 @@ mod model;
 #[cfg(target_os = "macos")]
 mod moved;
 mod notified;
+mod pacing;
+mod readings;
 mod renew;
 mod settings;
 mod signin;
 mod spend;
 mod telemetry;
 mod toast;
+mod tracker;
 mod tray;
 mod tray_look;
 mod updates;
@@ -129,6 +132,7 @@ fn main() {
             }
             tray::create(&handle)?;
             app::apply_window_theme(&handle, settings::load(&app::host()).theme.as_deref());
+            app::take_up_usage(&handle);
             app::refresh(&handle);
             app::start_background(&handle);
             usage_logs::refresh_prices(&handle);

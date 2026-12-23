@@ -4,14 +4,26 @@
 //! Nothing in here may carry a token: the snapshot goes to the webview as
 //! JSON, and only names, emails, plans, usage and states belong there.
 
-use pitstop_core::engine::AccountUsage;
 use pitstop_core::live::Live;
 use pitstop_core::usage::UsageReport;
 use pitstop_core::{Engine, Error, Host, ProviderId};
 use serde::Serialize;
 
 use crate::i18n::{self, Lang};
+use crate::pacing::{is_ahead, Account};
+use crate::readings::KEEP_FOR;
 use crate::settings::Settings;
+use crate::tracker::Tracker;
+
+/// How old the numbers of the account in use may be for the app to act on
+/// them by itself: they are being spent from.
+pub const TRUST_IN_USE: i64 = 15 * 60;
+/// The same for a parked account: nobody on this computer spends from it, and
+/// it is read less often.
+pub const TRUST_PARKED: i64 = 45 * 60;
+/// Numbers older than this are old wherever they are said in a line: they
+/// carry the time they were read, or a `~`.
+pub const OLD_AFTER: i64 = 15 * 60;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,9 +31,9 @@ pub struct Snapshot {
     pub revision: u64,
     /// Epoch seconds the snapshot was made at, for "resets in" and pace.
     pub now: i64,
-    /// A usage read is under way.
+    /// A pass over the accounts' usage is under way.
     pub reading: bool,
-    /// When the last usage read finished.
+    /// When the newest of the numbers shown was read.
     pub updated_at: Option<i64>,
     /// Why the accounts could not be read at all.
     pub error: Option<UiError>,
@@ -37,6 +49,30 @@ pub struct Snapshot {
     pub version: &'static str,
     /// Automatic switch, run-out notifications and warm-ups, for Settings.
     pub automation: Automation,
+}
+
+impl Snapshot {
+    /// The accounts, and which of them are in use, as this look found them.
+    pub fn accounts(&self) -> Vec<Account> {
+        self.tools
+            .iter()
+            .filter_map(|tool| Some((ProviderId::parse(tool.id).ok()?, &tool.accounts)))
+            .flat_map(|(provider, accounts)| {
+                accounts.iter().map(move |a| Account {
+                    id: (provider, a.name.clone()),
+                    in_use: a.in_use,
+                })
+            })
+            .collect()
+    }
+
+    /// Whether it says nothing of anybody's usage yet: the accounts couldn't
+    /// be read, or no answer about any has come.
+    pub fn is_unread(&self) -> bool {
+        let mut accounts = self.tools.iter().flat_map(|t| &t.accounts).peekable();
+        self.error.is_some()
+            || accounts.peek().is_some() && accounts.all(|account| account.usage.is_none())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -113,6 +149,80 @@ pub struct AccountView {
     pub in_use: bool,
     pub parked_at: Option<u64>,
     pub usage: Option<UsageView>,
+    /// When the numbers in `usage` were read; none without any.
+    pub read_at: Option<i64>,
+    /// The last read failed: the numbers are from before it.
+    pub late: Option<LateView>,
+    /// When the app next asks for its usage by itself.
+    pub next_read_at: Option<i64>,
+}
+
+impl AccountView {
+    /// Whether its numbers are old, as of `now`.
+    pub fn is_old(&self, now: i64) -> bool {
+        self.read_at.is_some_and(|at| now - at > OLD_AFTER)
+    }
+
+    /// How its last read failed, whether or not there are numbers from before
+    /// it; none when it worked, or brought news of the login.
+    pub fn failure(&self) -> Option<Late> {
+        match &self.usage {
+            Some(UsageView::Failed {
+                rate_limited,
+                offline,
+                ..
+            }) => Some(Late::of(*rate_limited, *offline)),
+            _ => self.late.as_ref().map(|late| late.why),
+        }
+    }
+}
+
+/// Why an account's numbers are not newer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LateView {
+    pub why: Late,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Late {
+    /// The service turned the read away for coming too often.
+    RateLimited,
+    /// No answer came back.
+    Offline,
+    Failed,
+}
+
+impl Late {
+    fn of(rate_limited: bool, offline: bool) -> Self {
+        if rate_limited {
+            Late::RateLimited
+        } else if offline {
+            Late::Offline
+        } else {
+            Late::Failed
+        }
+    }
+}
+
+impl LateView {
+    /// What `report`, a read that failed, says of numbers from before it.
+    fn of(report: &UsageReport) -> Option<Self> {
+        let UsageView::Failed {
+            message,
+            rate_limited,
+            offline,
+            ..
+        } = UsageView::from(report)
+        else {
+            return None;
+        };
+        Some(LateView {
+            why: Late::of(rate_limited, offline),
+            message,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -232,9 +342,7 @@ impl From<&Error> for UiError {
 pub struct Input<'a> {
     pub revision: u64,
     pub now: i64,
-    pub usage: &'a [AccountUsage],
-    pub reading: bool,
-    pub updated_at: Option<i64>,
+    pub tracker: &'a Tracker,
     pub installed: &'a [(ProviderId, bool)],
     pub settings: &'a Settings,
     pub language: Lang,
@@ -247,8 +355,8 @@ pub fn build<H: Host>(engine: &Engine<H>, input: &Input) -> Snapshot {
     let mut snapshot = Snapshot {
         revision: input.revision,
         now: input.now,
-        reading: input.reading,
-        updated_at: input.updated_at,
+        reading: input.tracker.reading(),
+        updated_at: None,
         error: None,
         tools: Vec::new(),
         suggestions: Vec::new(),
@@ -319,24 +427,28 @@ pub fn build<H: Host>(engine: &Engine<H>, input: &Input) -> Snapshot {
                 .iter()
                 .filter(|a| a.provider == pid)
                 .map(|a| {
-                    let report = input
-                        .usage
-                        .iter()
-                        .find(|u| u.provider == pid && u.name == a.name)
-                        .map(|u| &u.report);
+                    let id = (pid, a.name.clone());
+                    let shown = input.tracker.shown(&id, input.now);
+                    let in_use = in_use.as_deref() == Some(a.name.as_str());
                     AccountView {
                         name: a.name.clone(),
                         label: a.label.clone(),
                         // What the last read says beats what the parked login said.
-                        plan: report
-                            .and_then(|r| match r {
+                        plan: shown
+                            .as_ref()
+                            .and_then(|s| match &s.report {
                                 UsageReport::Ok(u) => u.plan.clone(),
                                 _ => None,
                             })
                             .or_else(|| a.plan.clone()),
-                        in_use: in_use.as_deref() == Some(a.name.as_str()),
+                        in_use,
                         parked_at: a.parked_at,
-                        usage: report.map(UsageView::from),
+                        usage: shown.as_ref().map(|s| UsageView::from(&s.report)),
+                        read_at: shown.as_ref().and_then(|s| s.read_at),
+                        late: shown
+                            .and_then(|s| s.late)
+                            .and_then(|report| LateView::of(&report)),
+                        next_read_at: Some(input.tracker.next_at(&id, in_use, input.now)),
                     }
                 })
                 .collect();
@@ -349,6 +461,12 @@ pub fn build<H: Host>(engine: &Engine<H>, input: &Input) -> Snapshot {
             }
         })
         .collect();
+    snapshot.updated_at = snapshot
+        .tools
+        .iter()
+        .flat_map(|t| &t.accounts)
+        .filter_map(|a| a.read_at)
+        .max();
     // A limit past its reset has started afresh, whatever the last reading
     // said; until the next read shows the new share, it is shown unused.
     for account in snapshot
@@ -362,7 +480,11 @@ pub fn build<H: Host>(engine: &Engine<H>, input: &Input) -> Snapshot {
             }
         }
     }
-    snapshot.suggestions = suggestions(&snapshot.tools, input.settings.use_first, input.now);
+    snapshot.suggestions = suggestions(
+        &trusted(&snapshot.tools, input.now),
+        input.settings.use_first,
+        input.now,
+    );
     snapshot.automation.warm_up = snapshot
         .tools
         .iter()
@@ -406,6 +528,12 @@ impl From<&UsageReport> for UsageView {
             },
             UsageReport::Expired => UsageView::Expired,
             UsageReport::Unauthorized => UsageView::Unauthorized,
+            UsageReport::RateLimited { .. } => UsageView::Failed {
+                message: pitstop_core::usage::RATE_LIMITED.into(),
+                rate_limited: true,
+                offline: false,
+                why: None,
+            },
             UsageReport::Failed(message) => UsageView::Failed {
                 message: message.clone(),
                 rate_limited: message == pitstop_core::usage::RATE_LIMITED,
@@ -423,13 +551,68 @@ fn windows_of(account: &AccountView) -> Option<&[WindowView]> {
     }
 }
 
+/// `tools` as far as the app may act on them by itself (a switch, a notice,
+/// an offer): numbers from too long ago count as none, though they are still
+/// shown. A refused login is one however long ago it was found out.
+pub fn trusted(tools: &[ToolView], now: i64) -> Vec<ToolView> {
+    let mut tools = tools.to_vec();
+    for account in tools.iter_mut().flat_map(|t| &mut t.accounts) {
+        let most = if account.in_use {
+            TRUST_IN_USE
+        } else {
+            TRUST_PARKED
+        };
+        if account
+            .read_at
+            .is_some_and(|at| now - at > most || is_ahead(at, now))
+        {
+            account.usage = None;
+        }
+    }
+    tools
+}
+
+/// What the app goes by for what it does by itself at `now`: `snapshot`'s
+/// tools as far as they are [`trusted`] by then, which may be long after it
+/// was made if the computer slept; none while a pass is halfway through the
+/// accounts, or before anything is known of them.
+pub fn to_act_on(snapshot: &Snapshot, now: i64) -> Option<Vec<ToolView>> {
+    let known = !snapshot.reading && !snapshot.is_unread();
+    known.then(|| trusted(&snapshot.tools, now))
+}
+
+/// Whether time alone, with nothing read since, made what `snapshot` says out
+/// of date by `now`: numbers grew old, or too old to act on or to show, or a
+/// limit reset.
+pub fn is_outdated(snapshot: &Snapshot, now: i64) -> bool {
+    let grew_older_than =
+        |most: i64, read_at: i64| snapshot.now - read_at <= most && now - read_at > most;
+    snapshot
+        .tools
+        .iter()
+        .flat_map(|t| &t.accounts)
+        .any(|account| {
+            let aged = account.read_at.is_some_and(|read_at| {
+                [OLD_AFTER, TRUST_IN_USE, TRUST_PARKED, KEEP_FOR]
+                    .into_iter()
+                    .any(|most| grew_older_than(most, read_at))
+            });
+            let reset = windows_of(account)
+                .into_iter()
+                .flatten()
+                .filter_map(|w| w.resets_at)
+                .any(|at| snapshot.now < at && at <= now);
+            aged || reset
+        })
+}
+
 /// For each tool whose account in use has used up a limit: the other account
 /// with the most of that limit left, among those whose usage is known and
 /// that have no limit used up. Accounts of one tool may name their limits
 /// differently (a Cursor plan renewing weekly or monthly), so one without
 /// that limit isn't taken for one with all of it left. Claude Code's offer
 /// follows the order chosen for its automatic switch.
-fn suggestions(tools: &[ToolView], order: crate::duty::UseFirst, now: i64) -> Vec<Suggestion> {
+pub fn suggestions(tools: &[ToolView], order: crate::duty::UseFirst, now: i64) -> Vec<Suggestion> {
     tools
         .iter()
         .filter_map(|tool| {
@@ -492,7 +675,8 @@ pub enum MenuLine {
 }
 
 /// The tray menu: what needs attention, the accounts by tool, then the
-/// commands. `clock` turns epoch seconds into the local `23:58`.
+/// commands. `clock` turns epoch seconds into the local `23:58`, with its day
+/// when that isn't today.
 pub fn menu(snapshot: &Snapshot, lang: Lang, clock: &dyn Fn(i64) -> String) -> Vec<MenuLine> {
     let mut lines = Vec::new();
     for suggestion in &snapshot.suggestions {
@@ -536,7 +720,11 @@ pub fn menu(snapshot: &Snapshot, lang: Lang, clock: &dyn Fn(i64) -> String) -> V
                 checked: account.in_use,
             });
             if let Some(line) = account_line(tool.id, account, lang, snapshot.now) {
-                lines.push(MenuLine::Note(line));
+                let old = account.read_at.filter(|_| account.is_old(snapshot.now));
+                lines.push(MenuLine::Note(match old {
+                    Some(read_at) => lang.as_of(&line, &clock(read_at)),
+                    None => line,
+                }));
             }
         }
         if let LiveView::Unmanaged {
@@ -654,8 +842,9 @@ fn account_line(tool: &str, account: &AccountView, lang: Lang, now: i64) -> Opti
 }
 
 /// What the menu bar shows beside the icon (macOS) and the tooltip says
-/// (Windows): the account in use and its fullest limit, `work 42%`. A limit
-/// for one model counts only when there is no other.
+/// (Windows): the account in use and its fullest limit, `work 42%`, or
+/// `work ~42%` where that is old. A limit for one model counts only when
+/// there is no other.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn tray_title(snapshot: &Snapshot) -> Option<String> {
     let (tool, account) = snapshot
@@ -663,8 +852,13 @@ pub fn tray_title(snapshot: &Snapshot) -> Option<String> {
         .iter()
         .find_map(|t| Some((t.id, t.accounts.iter().find(|a| a.in_use)?)))?;
     // The tray icon's bar follows the same limit.
+    let about = if account.is_old(snapshot.now) {
+        "~"
+    } else {
+        ""
+    };
     Some(match crate::tray_look::fullest(tool, account) {
-        Some(percent) => format!("{} {percent:.0}%", account.name),
+        Some(percent) => format!("{} {about}{percent:.0}%", account.name),
         None => account.name.clone(),
     })
 }
@@ -672,6 +866,9 @@ pub fn tray_title(snapshot: &Snapshot) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pacing::Ask;
+    use crate::tracker::Answer;
+    use pitstop_core::engine::AccountUsage;
     use pitstop_core::provider::claude_code::ClaudeCode;
     use pitstop_core::testing::FakeHost;
     use pitstop_core::usage::{Usage, Window};
@@ -703,6 +900,13 @@ mod tests {
         assert_eq!(turned_away["status"], "failed");
         assert_eq!(turned_away["rateLimited"], true);
         assert_eq!(turned_away["offline"], false);
+        let told_how_long = UsageReport::RateLimited {
+            retry_after: Some(120),
+        };
+        assert_eq!(
+            serde_json::to_value(UsageView::from(&told_how_long)).unwrap(),
+            turned_away
+        );
         let unanswered = view("network: timeout: global");
         assert_eq!(unanswered["rateLimited"], false);
         assert_eq!(unanswered["offline"], true);
@@ -765,16 +969,19 @@ mod tests {
         })
     }
 
+    /// The accounts with `usage` read just now.
     fn snapshot_of(engine: &Engine<FakeHost>, usage: &[AccountUsage]) -> Snapshot {
+        snapshot_at(engine, &Tracker::having_read(usage, NOW), NOW)
+    }
+
+    fn snapshot_at(engine: &Engine<FakeHost>, tracker: &Tracker, now: i64) -> Snapshot {
         let settings = Settings::default();
         build(
             engine,
             &Input {
                 revision: 1,
-                now: NOW,
-                usage,
-                reading: false,
-                updated_at: Some(NOW),
+                now,
+                tracker,
                 installed: &[],
                 settings: &settings,
                 language: Lang::En,
@@ -1240,6 +1447,367 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(snapshot.suggestions.is_empty());
+    }
+
+    // ---- numbers from before the last read, and how far they go
+
+    const MIN: i64 = 60;
+
+    const TURNED_AWAY: UsageReport = UsageReport::RateLimited { retry_after: None };
+
+    fn account<'a>(snapshot: &'a Snapshot, name: &str) -> &'a AccountView {
+        claude(snapshot)
+            .accounts
+            .iter()
+            .find(|a| a.name == name)
+            .unwrap()
+    }
+
+    /// What `name`'s request of `at` came to.
+    fn then(tracker: &mut Tracker, name: &str, report: UsageReport, at: i64) {
+        let accounts = [Account {
+            id: (ProviderId::ClaudeCode, name.into()),
+            in_use: name == "work",
+        }];
+        tracker.ask(Ask::Hand, &accounts, at);
+        tracker.plan(Ask::Hand, &accounts, at);
+        tracker.take_in(vec![Answer {
+            usage: usage_of(name, report),
+            asked: true,
+            at,
+        }]);
+        tracker.ended();
+    }
+
+    /// Work and personal read at [`NOW`], and work turned away since.
+    fn work_turned_away() -> Tracker {
+        let usage = [
+            usage_of("work", ok(vec![window("5h", 42.0)])),
+            usage_of("personal", ok(vec![window("5h", 10.0)])),
+        ];
+        let mut tracker = Tracker::having_read(&usage, NOW);
+        then(
+            &mut tracker,
+            "personal",
+            usage[1].report.clone(),
+            NOW + 5 * MIN,
+        );
+        then(&mut tracker, "work", TURNED_AWAY, NOW + 6 * MIN);
+        tracker
+    }
+
+    #[test]
+    fn an_account_turned_away_shows_its_last_numbers_when_they_are_from_and_when_next() {
+        let engine = work_and_personal();
+        let snapshot = snapshot_at(&engine, &work_turned_away(), NOW + 7 * MIN);
+        // The newest of all, however old one of them is.
+        assert_eq!(snapshot.updated_at, Some(NOW + 5 * MIN));
+        let json = serde_json::to_value(account(&snapshot, "work")).unwrap();
+        assert_eq!(json["usage"]["status"], "ok");
+        assert_eq!(json["usage"]["windows"][0]["percent"], 42.0);
+        assert_eq!(json["readAt"], NOW);
+        assert_eq!(json["nextReadAt"], NOW + 12 * MIN);
+        assert_eq!(
+            json["late"],
+            serde_json::json!({
+                "why": "rateLimited",
+                "message": pitstop_core::usage::RATE_LIMITED,
+            })
+        );
+        let json = serde_json::to_value(account(&snapshot, "personal")).unwrap();
+        assert_eq!(json["readAt"], NOW + 5 * MIN);
+        assert_eq!(json["late"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn a_read_that_failed_says_how_and_one_with_no_numbers_says_it_instead_of_them() {
+        let engine = work_and_personal();
+        let json = |tracker: &Tracker| {
+            let snapshot = snapshot_at(&engine, tracker, NOW + MIN);
+            serde_json::to_value(account(&snapshot, "work")).unwrap()
+        };
+        for (failed, why) in [
+            ("network: timeout: global", "offline"),
+            ("Anthropic answered 500", "failed"),
+        ] {
+            let mut tracker =
+                Tracker::having_read(&[usage_of("work", ok(vec![window("5h", 42.0)]))], NOW);
+            then(
+                &mut tracker,
+                "work",
+                UsageReport::Failed(failed.into()),
+                NOW + MIN,
+            );
+            let late = json(&tracker)["late"].clone();
+            assert_eq!(late, serde_json::json!({ "why": why, "message": failed }));
+        }
+        let unread = json(&Tracker::having_read(&[usage_of("work", TURNED_AWAY)], NOW));
+        assert_eq!(unread["usage"]["status"], "failed");
+        assert_eq!(unread["usage"]["rateLimited"], true);
+        assert_eq!(unread["readAt"], serde_json::Value::Null);
+        assert_eq!(unread["late"], serde_json::Value::Null);
+        assert_eq!(unread["nextReadAt"], NOW + 6 * MIN);
+    }
+
+    #[test]
+    fn nothing_is_known_before_an_answer_but_a_refused_login_is_something() {
+        let engine = work_and_personal();
+        assert!(snapshot_of(&engine, &[]).is_unread());
+        assert!(!snapshot_of(&engine, &[usage_of("work", ok(vec![]))]).is_unread());
+        // No numbers from anybody, and still something to act on.
+        assert!(!snapshot_of(&engine, &[usage_of("work", UsageReport::Unauthorized)]).is_unread());
+        // With no accounts there is nothing to wait for.
+        assert!(!snapshot_of(&Engine::new(FakeHost::new()), &[]).is_unread());
+        // Accounts that can't be read are not accounts that are gone.
+        let broken = Engine::new(FakeHost::new());
+        broken.host().put_file(
+            pitstop_core::state::state_path(broken.host()),
+            b"{not json".to_vec(),
+        );
+        assert!(snapshot_of(&broken, &[]).is_unread());
+    }
+
+    /// Work out of its five hours and personal with room, both read at
+    /// [`NOW`].
+    fn work_ran_out() -> Tracker {
+        let long = |percent: f64| Window {
+            resets_at: Some(NOW + 5 * 3_600),
+            ..window("5h", percent)
+        };
+        Tracker::having_read(
+            &[
+                usage_of("work", ok(vec![long(100.0)])),
+                usage_of("personal", ok(vec![long(10.0)])),
+            ],
+            NOW,
+        )
+    }
+
+    #[test]
+    fn the_app_acts_on_recent_numbers_only_and_still_shows_older_ones() {
+        let engine = work_and_personal();
+        let mut tracker = work_ran_out();
+        let switch = |tracker: &Tracker, now: i64| {
+            let snapshot = snapshot_at(&engine, tracker, now);
+            // What is offered never disagrees with what would be done.
+            let trusted = trusted(&snapshot.tools, now);
+            let tool = trusted.iter().find(|t| t.id == "claude-code").unwrap();
+            let to = crate::duty::switch_target(tool, 90, crate::duty::UseFirst::MostLeft, now)
+                .map(|plan| plan.to);
+            assert_eq!(snapshot.suggestions.first().map(|s| s.to.clone()), to);
+            to
+        };
+        assert_eq!(
+            switch(&tracker, NOW + 15 * MIN).as_deref(),
+            Some("personal")
+        );
+        // Claude Code may have spent nothing, or a reset passed: who knows.
+        assert_eq!(switch(&tracker, NOW + 15 * MIN + 1), None);
+
+        // Nobody spends from a parked account: its numbers go further.
+        then(
+            &mut tracker,
+            "work",
+            ok(vec![Window {
+                resets_at: Some(NOW + 5 * 3_600),
+                ..window("5h", 100.0)
+            }]),
+            NOW + 40 * MIN,
+        );
+        assert_eq!(
+            switch(&tracker, NOW + 45 * MIN).as_deref(),
+            Some("personal")
+        );
+        assert_eq!(switch(&tracker, NOW + 45 * MIN + 1), None);
+
+        // On screen they stay.
+        let snapshot = snapshot_at(&engine, &tracker, NOW + 3 * 3_600);
+        for name in ["work", "personal"] {
+            assert!(matches!(
+                account(&snapshot, name).usage,
+                Some(UsageView::Ok { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn the_app_acts_on_nothing_during_a_pass_nor_before_it_knows_anything() {
+        let engine = work_and_personal();
+        let mut tracker = work_ran_out();
+        let numbers = |tools: &[ToolView], name: &str| {
+            let of = tools.iter().flat_map(|t| &t.accounts);
+            of.clone().any(|a| a.name == name && a.usage.is_some())
+        };
+        let snapshot = snapshot_at(&engine, &tracker, NOW + MIN);
+        let tools = to_act_on(&snapshot, NOW + MIN).unwrap();
+        assert!(numbers(&tools, "work") && numbers(&tools, "personal"));
+        // Judged by the time it is now, not when the snapshot was made: the
+        // computer may have slept since.
+        let tools = to_act_on(&snapshot, NOW + 15 * MIN + 1).unwrap();
+        assert!(!numbers(&tools, "work") && numbers(&tools, "personal"));
+
+        // Halfway through a pass one account's numbers are new and another's
+        // are about to be.
+        assert!(tracker.ask(Ask::Hand, &snapshot.accounts(), NOW + MIN));
+        let reading = snapshot_at(&engine, &tracker, NOW + MIN);
+        assert_eq!(to_act_on(&reading, NOW + MIN), None);
+        tracker.ended();
+        let read = snapshot_at(&engine, &tracker, NOW + MIN);
+        assert!(to_act_on(&read, NOW + MIN).is_some());
+
+        assert_eq!(to_act_on(&snapshot_of(&engine, &[]), NOW), None);
+    }
+
+    #[test]
+    fn numbers_dated_ahead_of_the_clock_are_not_acted_on() {
+        // Read before the clock was set back: nobody knows how old they are.
+        let engine = work_and_personal();
+        let shown = snapshot_at(&engine, &work_ran_out(), NOW);
+        let trusted_at = |now: i64| {
+            let tools = trusted(&shown.tools, now);
+            let tool = tools.into_iter().find(|t| t.id == "claude-code").unwrap();
+            tool.accounts.iter().filter(|a| a.usage.is_some()).count()
+        };
+        assert_eq!(
+            trusted_at(NOW - 60),
+            2,
+            "the clock may be put right a little"
+        );
+        assert_eq!(trusted_at(NOW - 61), 0);
+    }
+
+    #[test]
+    fn a_login_refused_is_refused_however_long_ago_it_was_found_out() {
+        let engine = work_and_personal();
+        let refused = Tracker::having_read(&[usage_of("work", UsageReport::Unauthorized)], NOW);
+        let later = NOW + 5 * 3_600;
+        let shown = snapshot_at(&engine, &refused, later);
+        let tools = trusted(&shown.tools, later);
+        let nothing_sent = std::collections::HashSet::new();
+        let (due, mended) = crate::duty::sign_in_notices(&tools, &nothing_sent);
+        assert_eq!(due, [("claude-code", "work".to_owned())]);
+        assert!(mended.is_empty());
+
+        // And an account's numbers growing old mend no notice and post none.
+        let old = Tracker::having_read(&[usage_of("work", ok(vec![window("5h", 1.0)]))], NOW);
+        let tools = trusted(&snapshot_at(&engine, &old, later).tools, later);
+        let sent = [crate::duty::sign_in_key("claude-code", "work")].into();
+        let (due, mended) = crate::duty::sign_in_notices(&tools, &sent);
+        assert!(due.is_empty() && mended.is_empty(), "{due:?} {mended:?}");
+    }
+
+    #[test]
+    fn a_warm_up_goes_by_the_numbers_shown_however_old() {
+        use crate::duty::{warm_standing, WarmStanding, Warmed};
+        let engine = work_and_personal();
+        let mut tracker = work_ran_out();
+        then(&mut tracker, "personal", TURNED_AWAY, NOW + 3_600);
+        let standing = |now: i64| {
+            let snapshot = snapshot_at(&engine, &tracker, now);
+            let personal = account(&snapshot, "personal");
+            assert!(personal.late.is_some());
+            warm_standing(personal, &Warmed::default(), false, true, now)
+        };
+        assert_eq!(
+            standing(NOW + 4 * 3_600),
+            WarmStanding::Running {
+                until: NOW + 5 * 3_600
+            }
+        );
+        assert_eq!(standing(NOW + 5 * 3_600 + 1), WarmStanding::Due);
+    }
+
+    #[test]
+    fn time_alone_puts_a_snapshot_out_of_date_only_as_something_it_says_changes() {
+        let engine = work_and_personal();
+        let made = |ago: i64| snapshot_at(&engine, &work_ran_out(), NOW + ago);
+        let outdated = |ago: i64, later: i64| is_outdated(&made(ago), NOW + later);
+        assert!(!outdated(0, 15 * MIN));
+        assert!(
+            outdated(0, 15 * MIN + 1),
+            "old, and work's no longer trusted"
+        );
+        assert!(!outdated(16 * MIN, 45 * MIN), "once, not on every tick");
+        assert!(
+            outdated(16 * MIN, 45 * MIN + 1),
+            "personal's no longer trusted"
+        );
+        assert!(outdated(3_600, 5 * 3_600), "a limit reset");
+        assert!(!outdated(5 * 3_600, 24 * 3_600));
+        assert!(
+            outdated(5 * 3_600, 24 * 3_600 + 1),
+            "too old to stand over a failure"
+        );
+        assert!(!is_outdated(&snapshot_of(&engine, &[]), NOW + 24 * 3_600));
+    }
+
+    #[test]
+    fn the_tray_says_when_old_numbers_are_from() {
+        let engine = work_and_personal();
+        let tracker = Tracker::having_read(
+            &[
+                usage_of("work", ok(vec![window("5h", 42.0), window("week", 12.0)])),
+                usage_of("personal", UsageReport::Unauthorized),
+            ],
+            NOW,
+        );
+        let at = |later: i64| snapshot_at(&engine, &tracker, NOW + later);
+        let line = |later: i64, lang| notes(&menu(&at(later), lang, &clock))[0].to_owned();
+        assert_eq!(line(15 * MIN, Lang::En), "5-hour 42%, weekly 12%");
+        assert_eq!(
+            line(15 * MIN + 1, Lang::En),
+            "5-hour 42%, weekly 12%, as of 23:58"
+        );
+        assert_eq!(
+            line(15 * MIN + 1, Lang::Vi),
+            "5 giờ 42%, tuần 12%, lúc 23:58"
+        );
+        assert_eq!(tray_title(&at(15 * MIN)).as_deref(), Some("work 42%"));
+        assert_eq!(tray_title(&at(15 * MIN + 1)).as_deref(), Some("work ~42%"));
+        // What has no time has none to say.
+        let refused = menu(&at(3_600), Lang::En, &clock);
+        assert!(notes(&refused).contains(&"Needs signing in again"));
+    }
+
+    #[test]
+    fn a_restart_in_the_middle_of_being_turned_away_goes_on_where_it_left_off() {
+        use pitstop_core::usage_cache;
+        let engine = work_and_personal();
+        let before = snapshot_at(&engine, &work_turned_away(), NOW + 7 * MIN);
+        // The app stops, and starts again a minute later.
+        let kept = crate::cli::cache_of(&before, &work_turned_away());
+        usage_cache::save(engine.host(), &kept).unwrap();
+        let now = NOW + 8 * MIN;
+        let known = before
+            .accounts()
+            .into_iter()
+            .map(|a| a.id)
+            .collect::<Vec<_>>();
+        let cache = usage_cache::load(engine.host()).unwrap();
+        let mut tracker = Tracker::seeded(&cache, &known, now);
+
+        // Numbers at once, with their own times and what stands in the way.
+        let after = snapshot_at(&engine, &tracker, now);
+        for name in ["work", "personal"] {
+            let (was, is) = (account(&before, name), account(&after, name));
+            assert_eq!((&is.usage, is.read_at), (&was.usage, was.read_at));
+            assert_eq!(is.late, was.late);
+            assert_eq!(is.next_read_at, was.next_read_at, "{name}");
+        }
+        // Kept again as it is, a restart in the restart changes nothing.
+        assert_eq!(crate::cli::cache_of(&after, &tracker), kept);
+
+        // And nobody is asked about for the app having started.
+        let accounts = after.accounts();
+        assert!(!tracker.ask(Ask::Tick, &accounts, now));
+        assert!(!tracker.ask(Ask::Look, &accounts, now));
+        assert!(!tracker.ask(Ask::Tick, &accounts, NOW + 12 * MIN - 1));
+        // Refresh asks two minutes after it was turned away, as ever.
+        assert!(tracker.ask(Ask::Hand, &accounts, now));
+        for (at, wanted) in [(now - 1, false), (now, true)] {
+            let plan = tracker.plan(Ask::Hand, &accounts, at);
+            assert_eq!(plan.wants(ProviderId::ClaudeCode, "work"), wanted);
+        }
     }
 
     /// T3 Code's agy signed in to `email`, with a made-up token.
