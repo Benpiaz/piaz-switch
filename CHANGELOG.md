@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-23
+
 ### Added
 - **Numbers stay on screen, each account's with its own time.** When a service turns
   an account's usage reads away, or there's no network, its last numbers stay for up
