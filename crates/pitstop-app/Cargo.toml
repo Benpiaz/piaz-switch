@@ -31,7 +31,7 @@ tauri-plugin-updater = { version = "2.14", default-features = false, features = 
 
 [target.'cfg(windows)'.dependencies]
 # The Jump List: the shell's destination list, shell links and their title.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Storage_EnhancedStorage",
     "Win32_System_Com",
